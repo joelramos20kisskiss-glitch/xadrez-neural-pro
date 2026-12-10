@@ -11,369 +11,1756 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script>
-// Self-contained complete Chess Rules, FEN, SAN & PGN Engine (Zero external dependency)
-class Chess {
-  constructor(fen) {
-    this.START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    this._headers = {};
-    this._history = [];
-    this.load(fen || this.START_FEN);
+/*
+ * Copyright (c) 2020, Jeff Hlywa (jhlywa@gmail.com)
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ *----------------------------------------------------------------------------*/
+
+/* minified license below  */
+
+/* @license
+ * Copyright (c) 2018, Jeff Hlywa (jhlywa@gmail.com)
+ * Released under the BSD license
+ * https://github.com/jhlywa/chess.js/blob/master/LICENSE
+ */
+
+var Chess = function(fen) {
+  var BLACK = 'b'
+  var WHITE = 'w'
+
+  var EMPTY = -1
+
+  var PAWN = 'p'
+  var KNIGHT = 'n'
+  var BISHOP = 'b'
+  var ROOK = 'r'
+  var QUEEN = 'q'
+  var KING = 'k'
+
+  var SYMBOLS = 'pnbrqkPNBRQK'
+
+  var DEFAULT_POSITION =
+    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+
+  var POSSIBLE_RESULTS = ['1-0', '0-1', '1/2-1/2', '*']
+
+  var PAWN_OFFSETS = {
+    b: [16, 32, 17, 15],
+    w: [-16, -32, -17, -15]
   }
-  load(fen) {
-    const parts = (fen || this.START_FEN).trim().split(/\s+/);
-    const rows = parts[0].split('/');
-    if (rows.length !== 8) return false;
-    this._b = Array.from({ length: 8 }, () => Array(8).fill(null));
-    for (let r = 0; r < 8; r++) {
-      let c = 0;
-      for (const ch of rows[r]) {
-        if (ch >= '1' && ch <= '8') c += parseInt(ch, 10);
-        else {
-          const color = ch === ch.toUpperCase() ? 'w' : 'b';
-          this._b[r][c] = { color, type: ch.toLowerCase() };
-          c++;
-        }
+
+  var PIECE_OFFSETS = {
+    n: [-18, -33, -31, -14, 18, 33, 31, 14],
+    b: [-17, -15, 17, 15],
+    r: [-16, 1, 16, -1],
+    q: [-17, -16, -15, 1, 17, 16, 15, -1],
+    k: [-17, -16, -15, 1, 17, 16, 15, -1]
+  }
+
+  // prettier-ignore
+  var ATTACKS = [
+    20, 0, 0, 0, 0, 0, 0, 24,  0, 0, 0, 0, 0, 0,20, 0,
+     0,20, 0, 0, 0, 0, 0, 24,  0, 0, 0, 0, 0,20, 0, 0,
+     0, 0,20, 0, 0, 0, 0, 24,  0, 0, 0, 0,20, 0, 0, 0,
+     0, 0, 0,20, 0, 0, 0, 24,  0, 0, 0,20, 0, 0, 0, 0,
+     0, 0, 0, 0,20, 0, 0, 24,  0, 0,20, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0,20, 2, 24,  2,20, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 2,53, 56, 53, 2, 0, 0, 0, 0, 0, 0,
+    24,24,24,24,24,24,56,  0, 56,24,24,24,24,24,24, 0,
+     0, 0, 0, 0, 0, 2,53, 56, 53, 2, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0,20, 2, 24,  2,20, 0, 0, 0, 0, 0, 0,
+     0, 0, 0, 0,20, 0, 0, 24,  0, 0,20, 0, 0, 0, 0, 0,
+     0, 0, 0,20, 0, 0, 0, 24,  0, 0, 0,20, 0, 0, 0, 0,
+     0, 0,20, 0, 0, 0, 0, 24,  0, 0, 0, 0,20, 0, 0, 0,
+     0,20, 0, 0, 0, 0, 0, 24,  0, 0, 0, 0, 0,20, 0, 0,
+    20, 0, 0, 0, 0, 0, 0, 24,  0, 0, 0, 0, 0, 0,20
+  ];
+
+  // prettier-ignore
+  var RAYS = [
+     17,  0,  0,  0,  0,  0,  0, 16,  0,  0,  0,  0,  0,  0, 15, 0,
+      0, 17,  0,  0,  0,  0,  0, 16,  0,  0,  0,  0,  0, 15,  0, 0,
+      0,  0, 17,  0,  0,  0,  0, 16,  0,  0,  0,  0, 15,  0,  0, 0,
+      0,  0,  0, 17,  0,  0,  0, 16,  0,  0,  0, 15,  0,  0,  0, 0,
+      0,  0,  0,  0, 17,  0,  0, 16,  0,  0, 15,  0,  0,  0,  0, 0,
+      0,  0,  0,  0,  0, 17,  0, 16,  0, 15,  0,  0,  0,  0,  0, 0,
+      0,  0,  0,  0,  0,  0, 17, 16, 15,  0,  0,  0,  0,  0,  0, 0,
+      1,  1,  1,  1,  1,  1,  1,  0, -1, -1,  -1,-1, -1, -1, -1, 0,
+      0,  0,  0,  0,  0,  0,-15,-16,-17,  0,  0,  0,  0,  0,  0, 0,
+      0,  0,  0,  0,  0,-15,  0,-16,  0,-17,  0,  0,  0,  0,  0, 0,
+      0,  0,  0,  0,-15,  0,  0,-16,  0,  0,-17,  0,  0,  0,  0, 0,
+      0,  0,  0,-15,  0,  0,  0,-16,  0,  0,  0,-17,  0,  0,  0, 0,
+      0,  0,-15,  0,  0,  0,  0,-16,  0,  0,  0,  0,-17,  0,  0, 0,
+      0,-15,  0,  0,  0,  0,  0,-16,  0,  0,  0,  0,  0,-17,  0, 0,
+    -15,  0,  0,  0,  0,  0,  0,-16,  0,  0,  0,  0,  0,  0,-17
+  ];
+
+  var SHIFTS = { p: 0, n: 1, b: 2, r: 3, q: 4, k: 5 }
+
+  var FLAGS = {
+    NORMAL: 'n',
+    CAPTURE: 'c',
+    BIG_PAWN: 'b',
+    EP_CAPTURE: 'e',
+    PROMOTION: 'p',
+    KSIDE_CASTLE: 'k',
+    QSIDE_CASTLE: 'q'
+  }
+
+  var BITS = {
+    NORMAL: 1,
+    CAPTURE: 2,
+    BIG_PAWN: 4,
+    EP_CAPTURE: 8,
+    PROMOTION: 16,
+    KSIDE_CASTLE: 32,
+    QSIDE_CASTLE: 64
+  }
+
+  var RANK_1 = 7
+  var RANK_2 = 6
+  var RANK_3 = 5
+  var RANK_4 = 4
+  var RANK_5 = 3
+  var RANK_6 = 2
+  var RANK_7 = 1
+  var RANK_8 = 0
+
+  // prettier-ignore
+  var SQUARES = {
+    a8:   0, b8:   1, c8:   2, d8:   3, e8:   4, f8:   5, g8:   6, h8:   7,
+    a7:  16, b7:  17, c7:  18, d7:  19, e7:  20, f7:  21, g7:  22, h7:  23,
+    a6:  32, b6:  33, c6:  34, d6:  35, e6:  36, f6:  37, g6:  38, h6:  39,
+    a5:  48, b5:  49, c5:  50, d5:  51, e5:  52, f5:  53, g5:  54, h5:  55,
+    a4:  64, b4:  65, c4:  66, d4:  67, e4:  68, f4:  69, g4:  70, h4:  71,
+    a3:  80, b3:  81, c3:  82, d3:  83, e3:  84, f3:  85, g3:  86, h3:  87,
+    a2:  96, b2:  97, c2:  98, d2:  99, e2: 100, f2: 101, g2: 102, h2: 103,
+    a1: 112, b1: 113, c1: 114, d1: 115, e1: 116, f1: 117, g1: 118, h1: 119
+  };
+
+  var ROOKS = {
+    w: [
+      { square: SQUARES.a1, flag: BITS.QSIDE_CASTLE },
+      { square: SQUARES.h1, flag: BITS.KSIDE_CASTLE }
+    ],
+    b: [
+      { square: SQUARES.a8, flag: BITS.QSIDE_CASTLE },
+      { square: SQUARES.h8, flag: BITS.KSIDE_CASTLE }
+    ]
+  }
+
+  var board = new Array(128)
+  var kings = { w: EMPTY, b: EMPTY }
+  var turn = WHITE
+  var castling = { w: 0, b: 0 }
+  var ep_square = EMPTY
+  var half_moves = 0
+  var move_number = 1
+  var history = []
+  var header = {}
+
+  /* if the user passes in a fen string, load it, else default to
+   * starting position
+   */
+  if (typeof fen === 'undefined') {
+    load(DEFAULT_POSITION)
+  } else {
+    load(fen)
+  }
+
+  function clear(keep_headers) {
+    if (typeof keep_headers === 'undefined') {
+      keep_headers = false
+    }
+
+    board = new Array(128)
+    kings = { w: EMPTY, b: EMPTY }
+    turn = WHITE
+    castling = { w: 0, b: 0 }
+    ep_square = EMPTY
+    half_moves = 0
+    move_number = 1
+    history = []
+    if (!keep_headers) header = {}
+    update_setup(generate_fen())
+  }
+
+  function reset() {
+    load(DEFAULT_POSITION)
+  }
+
+  function load(fen, keep_headers) {
+    if (typeof keep_headers === 'undefined') {
+      keep_headers = false
+    }
+
+    var tokens = fen.split(/\s+/)
+    var position = tokens[0]
+    var square = 0
+
+    if (!validate_fen(fen).valid) {
+      return false
+    }
+
+    clear(keep_headers)
+
+    for (var i = 0; i < position.length; i++) {
+      var piece = position.charAt(i)
+
+      if (piece === '/') {
+        square += 8
+      } else if (is_digit(piece)) {
+        square += parseInt(piece, 10)
+      } else {
+        var color = piece < 'a' ? WHITE : BLACK
+        put({ type: piece.toLowerCase(), color: color }, algebraic(square))
+        square++
       }
     }
-    this._turn = parts[1] === 'b' ? 'b' : 'w';
-    this._castling = parts[2] && parts[2] !== '-' ? parts[2] : '';
-    this._ep = parts[3] && parts[3] !== '-' ? parts[3] : null;
-    this._half = parseInt(parts[4] || '0', 10) || 0;
-    this._full = parseInt(parts[5] || '1', 10) || 1;
-    this._history = [];
-    return true;
+
+    turn = tokens[1]
+
+    if (tokens[2].indexOf('K') > -1) {
+      castling.w |= BITS.KSIDE_CASTLE
+    }
+    if (tokens[2].indexOf('Q') > -1) {
+      castling.w |= BITS.QSIDE_CASTLE
+    }
+    if (tokens[2].indexOf('k') > -1) {
+      castling.b |= BITS.KSIDE_CASTLE
+    }
+    if (tokens[2].indexOf('q') > -1) {
+      castling.b |= BITS.QSIDE_CASTLE
+    }
+
+    ep_square = tokens[3] === '-' ? EMPTY : SQUARES[tokens[3]]
+    half_moves = parseInt(tokens[4], 10)
+    move_number = parseInt(tokens[5], 10)
+
+    update_setup(generate_fen())
+
+    return true
   }
-  fen() {
-    let out = [];
-    for (let r = 0; r < 8; r++) {
-      let row = '', emp = 0;
-      for (let c = 0; c < 8; c++) {
-        const p = this._b[r][c];
-        if (!p) emp++;
-        else {
-          if (emp) { row += emp; emp = 0; }
-          row += p.color === 'w' ? p.type.toUpperCase() : p.type;
-        }
-      }
-      if (emp) row += emp;
-      out.push(row);
+
+  /* TODO: this function is pretty much crap - it validates structure but
+   * completely ignores content (e.g. doesn't verify that each side has a king)
+   * ... we should rewrite this, and ditch the silly error_number field while
+   * we're at it
+   */
+  function validate_fen(fen) {
+    var errors = {
+      0: 'No errors.',
+      1: 'FEN string must contain six space-delimited fields.',
+      2: '6th field (move number) must be a positive integer.',
+      3: '5th field (half move counter) must be a non-negative integer.',
+      4: '4th field (en-passant square) is invalid.',
+      5: '3rd field (castling availability) is invalid.',
+      6: '2nd field (side to move) is invalid.',
+      7: "1st field (piece positions) does not contain 8 '/'-delimited rows.",
+      8: '1st field (piece positions) is invalid [consecutive numbers].',
+      9: '1st field (piece positions) is invalid [invalid piece].',
+      10: '1st field (piece positions) is invalid [row too large].',
+      11: 'Illegal en-passant square'
     }
-    return `${out.join('/')} ${this._turn} ${this._castling || '-'} ${this._ep || '-'} ${this._half} ${this._full}`;
-  }
-  turn() { return this._turn; }
-  board() { return this._b.map(row => row.map(p => p ? { type: p.type, color: p.color } : null)); }
-  header() { return { ...this._headers }; }
-  _sqToRC(sq) { return [8 - parseInt(sq[1], 10), 'abcdefgh'.indexOf(sq[0])]; }
-  _rcToSq(r, c) { return 'abcdefgh'[c] + (8 - r); }
-  get(sq) {
-    if (!sq || sq.length !== 2) return null;
-    const [r, c] = this._sqToRC(sq);
-    if (r < 0 || r > 7 || c < 0 || c > 7) return null;
-    const p = this._b[r][c];
-    return p ? { type: p.type, color: p.color } : null;
-  }
-  _isAttacked(r, c, byColor) {
-    // Pawns
-    const pRow = byColor === 'w' ? r + 1 : r - 1;
-    if (pRow >= 0 && pRow < 8) {
-      for (const dc of [-1, 1]) {
-        const nc = c + dc;
-        if (nc >= 0 && nc < 8) {
-          const p = this._b[pRow][nc];
-          if (p && p.color === byColor && p.type === 'p') return true;
-        }
-      }
+
+    /* 1st criterion: 6 space-seperated fields? */
+    var tokens = fen.split(/\s+/)
+    if (tokens.length !== 6) {
+      return { valid: false, error_number: 1, error: errors[1] }
     }
-    // Knights
-    for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
-      const nr = r + dr, nc = c + dc;
-      if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-        const p = this._b[nr][nc];
-        if (p && p.color === byColor && p.type === 'n') return true;
-      }
+
+    /* 2nd criterion: move number field is a integer value > 0? */
+    if (isNaN(tokens[5]) || parseInt(tokens[5], 10) <= 0) {
+      return { valid: false, error_number: 2, error: errors[2] }
     }
-    // King
-    for (let dr = -1; dr <= 1; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
-        if (!dr && !dc) continue;
-        const nr = r + dr, nc = c + dc;
-        if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-          const p = this._b[nr][nc];
-          if (p && p.color === byColor && p.type === 'k') return true;
-        }
-      }
+
+    /* 3rd criterion: half move counter is an integer >= 0? */
+    if (isNaN(tokens[4]) || parseInt(tokens[4], 10) < 0) {
+      return { valid: false, error_number: 3, error: errors[3] }
     }
-    // Sliders (B/Q)
-    for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
-      let nr = r + dr, nc = c + dc;
-      while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-        const p = this._b[nr][nc];
-        if (p) { if (p.color === byColor && (p.type === 'b' || p.type === 'q')) return true; break; }
-        nr += dr; nc += dc;
-      }
+
+    /* 4th criterion: 4th field is a valid e.p.-string? */
+    if (!/^(-|[abcdefgh][36])$/.test(tokens[3])) {
+      return { valid: false, error_number: 4, error: errors[4] }
     }
-    // Sliders (R/Q)
-    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
-      let nr = r + dr, nc = c + dc;
-      while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-        const p = this._b[nr][nc];
-        if (p) { if (p.color === byColor && (p.type === 'r' || p.type === 'q')) return true; break; }
-        nr += dr; nc += dc;
-      }
+
+    /* 5th criterion: 3th field is a valid castle-string? */
+    if (!/^(KQ?k?q?|Qk?q?|kq?|q|-)$/.test(tokens[2])) {
+      return { valid: false, error_number: 5, error: errors[5] }
     }
-    return false;
-  }
-  _kingPos(color) {
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-      const p = this._b[r][c];
-      if (p && p.color === color && p.type === 'k') return [r, c];
+
+    /* 6th criterion: 2nd field is "w" (white) or "b" (black)? */
+    if (!/^(w|b)$/.test(tokens[1])) {
+      return { valid: false, error_number: 6, error: errors[6] }
     }
-    return null;
-  }
-  in_check(color = this._turn) {
-    const kp = this._kingPos(color);
-    if (!kp) return false;
-    return this._isAttacked(kp[0], kp[1], color === 'w' ? 'b' : 'w');
-  }
-  _pseudoMoves(onlySq = null) {
-    const res = [];
-    const us = this._turn, them = us === 'w' ? 'b' : 'w';
-    const add = (r1, c1, r2, c2, piece, extra = {}) => {
-      const cap = this._b[r2][c2];
-      res.push({
-        color: us, piece, from: this._rcToSq(r1, c1), to: this._rcToSq(r2, c2),
-        r1, c1, r2, c2,
-        captured: extra.ep ? 'p' : (cap ? cap.type : null),
-        promotion: extra.promotion || null,
-        flags: extra.flags || (cap ? 'c' : 'n')
-      });
-    };
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const p = this._b[r][c];
-        if (!p || p.color !== us) continue;
-        if (onlySq && this._rcToSq(r, c) !== onlySq) continue;
-        if (p.type === 'p') {
-          const dir = us === 'w' ? -1 : 1;
-          const startRow = us === 'w' ? 6 : 1;
-          const promoRow = us === 'w' ? 0 : 7;
-          const nr = r + dir;
-          if (nr >= 0 && nr < 8 && !this._b[nr][c]) {
-            if (nr === promoRow) {
-              for (const pr of ['q','r','b','n']) add(r, c, nr, c, 'p', { promotion: pr, flags: 'p' });
-            } else {
-              add(r, c, nr, c, 'p');
-              const nr2 = r + 2 * dir;
-              if (r === startRow && !this._b[nr2][c]) add(r, c, nr2, c, 'p', { flags: 'b' });
-            }
+
+    /* 7th criterion: 1st field contains 8 rows? */
+    var rows = tokens[0].split('/')
+    if (rows.length !== 8) {
+      return { valid: false, error_number: 7, error: errors[7] }
+    }
+
+    /* 8th criterion: every row is valid? */
+    for (var i = 0; i < rows.length; i++) {
+      /* check for right sum of fields AND not two numbers in succession */
+      var sum_fields = 0
+      var previous_was_number = false
+
+      for (var k = 0; k < rows[i].length; k++) {
+        if (!isNaN(rows[i][k])) {
+          if (previous_was_number) {
+            return { valid: false, error_number: 8, error: errors[8] }
           }
-          for (const dc of [-1, 1]) {
-            const nc = c + dc;
-            if (nc < 0 || nc > 7 || nr < 0 || nr > 7) continue;
-            const target = this._b[nr][nc];
-            if (target && target.color === them) {
-              if (nr === promoRow) {
-                for (const pr of ['q','r','b','n']) add(r, c, nr, nc, 'p', { promotion: pr, flags: 'cp' });
-              } else add(r, c, nr, nc, 'p', { flags: 'c' });
-            } else if (this._ep && this._rcToSq(nr, nc) === this._ep) {
-              add(r, c, nr, nc, 'p', { ep: true, flags: 'e' });
-            }
-          }
-        } else if (p.type === 'n') {
-          for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
-            const nr = r + dr, nc = c + dc;
-            if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && (!this._b[nr][nc] || this._b[nr][nc].color === them)) add(r, c, nr, nc, 'n');
-          }
-        } else if (p.type === 'k') {
-          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-            if (!dr && !dc) continue;
-            const nr = r + dr, nc = c + dc;
-            if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && (!this._b[nr][nc] || this._b[nr][nc].color === them)) add(r, c, nr, nc, 'k');
-          }
-          const homeR = us === 'w' ? 7 : 0;
-          if (r === homeR && c === 4 && !this._isAttacked(homeR, 4, them)) {
-            if (this._castling.includes(us === 'w' ? 'K' : 'k') && !this._b[homeR][5] && !this._b[homeR][6] &&
-                !this._isAttacked(homeR, 5, them) && !this._isAttacked(homeR, 6, them)) {
-              add(homeR, 4, homeR, 6, 'k', { flags: 'k' });
-            }
-            if (this._castling.includes(us === 'w' ? 'Q' : 'q') && !this._b[homeR][3] && !this._b[homeR][2] && !this._b[homeR][1] &&
-                !this._isAttacked(homeR, 3, them) && !this._isAttacked(homeR, 2, them)) {
-              add(homeR, 4, homeR, 2, 'k', { flags: 'q' });
-            }
-          }
+          sum_fields += parseInt(rows[i][k], 10)
+          previous_was_number = true
         } else {
-          const dirs = [];
-          if (p.type === 'b' || p.type === 'q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
-          if (p.type === 'r' || p.type === 'q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
-          for (const [dr, dc] of dirs) {
-            let nr = r + dr, nc = c + dc;
-            while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
-              const t = this._b[nr][nc];
-              if (!t) add(r, c, nr, nc, p.type);
-              else { if (t.color === them) add(r, c, nr, nc, p.type); break; }
-              nr += dr; nc += dc;
+          if (!/^[prnbqkPRNBQK]$/.test(rows[i][k])) {
+            return { valid: false, error_number: 9, error: errors[9] }
+          }
+          sum_fields += 1
+          previous_was_number = false
+        }
+      }
+      if (sum_fields !== 8) {
+        return { valid: false, error_number: 10, error: errors[10] }
+      }
+    }
+
+    if (
+      (tokens[3][1] == '3' && tokens[1] == 'w') ||
+      (tokens[3][1] == '6' && tokens[1] == 'b')
+    ) {
+      return { valid: false, error_number: 11, error: errors[11] }
+    }
+
+    /* everything's okay! */
+    return { valid: true, error_number: 0, error: errors[0] }
+  }
+
+  function generate_fen() {
+    var empty = 0
+    var fen = ''
+
+    for (var i = SQUARES.a8; i <= SQUARES.h1; i++) {
+      if (board[i] == null) {
+        empty++
+      } else {
+        if (empty > 0) {
+          fen += empty
+          empty = 0
+        }
+        var color = board[i].color
+        var piece = board[i].type
+
+        fen += color === WHITE ? piece.toUpperCase() : piece.toLowerCase()
+      }
+
+      if ((i + 1) & 0x88) {
+        if (empty > 0) {
+          fen += empty
+        }
+
+        if (i !== SQUARES.h1) {
+          fen += '/'
+        }
+
+        empty = 0
+        i += 8
+      }
+    }
+
+    var cflags = ''
+    if (castling[WHITE] & BITS.KSIDE_CASTLE) {
+      cflags += 'K'
+    }
+    if (castling[WHITE] & BITS.QSIDE_CASTLE) {
+      cflags += 'Q'
+    }
+    if (castling[BLACK] & BITS.KSIDE_CASTLE) {
+      cflags += 'k'
+    }
+    if (castling[BLACK] & BITS.QSIDE_CASTLE) {
+      cflags += 'q'
+    }
+
+    /* do we have an empty castling flag? */
+    cflags = cflags || '-'
+    var epflags = ep_square === EMPTY ? '-' : algebraic(ep_square)
+
+    return [fen, turn, cflags, epflags, half_moves, move_number].join(' ')
+  }
+
+  function set_header(args) {
+    for (var i = 0; i < args.length; i += 2) {
+      if (typeof args[i] === 'string' && typeof args[i + 1] === 'string') {
+        header[args[i]] = args[i + 1]
+      }
+    }
+    return header
+  }
+
+  /* called when the initial board setup is changed with put() or remove().
+   * modifies the SetUp and FEN properties of the header object.  if the FEN is
+   * equal to the default position, the SetUp and FEN are deleted
+   * the setup is only updated if history.length is zero, ie moves haven't been
+   * made.
+   */
+  function update_setup(fen) {
+    if (history.length > 0) return
+
+    if (fen !== DEFAULT_POSITION) {
+      header['SetUp'] = '1'
+      header['FEN'] = fen
+    } else {
+      delete header['SetUp']
+      delete header['FEN']
+    }
+  }
+
+  function get(square) {
+    var piece = board[SQUARES[square]]
+    return piece ? { type: piece.type, color: piece.color } : null
+  }
+
+  function put(piece, square) {
+    /* check for valid piece object */
+    if (!('type' in piece && 'color' in piece)) {
+      return false
+    }
+
+    /* check for piece */
+    if (SYMBOLS.indexOf(piece.type.toLowerCase()) === -1) {
+      return false
+    }
+
+    /* check for valid square */
+    if (!(square in SQUARES)) {
+      return false
+    }
+
+    var sq = SQUARES[square]
+
+    /* don't let the user place more than one king */
+    if (
+      piece.type == KING &&
+      !(kings[piece.color] == EMPTY || kings[piece.color] == sq)
+    ) {
+      return false
+    }
+
+    board[sq] = { type: piece.type, color: piece.color }
+    if (piece.type === KING) {
+      kings[piece.color] = sq
+    }
+
+    update_setup(generate_fen())
+
+    return true
+  }
+
+  function remove(square) {
+    var piece = get(square)
+    board[SQUARES[square]] = null
+    if (piece && piece.type === KING) {
+      kings[piece.color] = EMPTY
+    }
+
+    update_setup(generate_fen())
+
+    return piece
+  }
+
+  function build_move(board, from, to, flags, promotion) {
+    var move = {
+      color: turn,
+      from: from,
+      to: to,
+      flags: flags,
+      piece: board[from].type
+    }
+
+    if (promotion) {
+      move.flags |= BITS.PROMOTION
+      move.promotion = promotion
+    }
+
+    if (board[to]) {
+      move.captured = board[to].type
+    } else if (flags & BITS.EP_CAPTURE) {
+      move.captured = PAWN
+    }
+    return move
+  }
+
+  function generate_moves(options) {
+    function add_move(board, moves, from, to, flags) {
+      /* if pawn promotion */
+      if (
+        board[from].type === PAWN &&
+        (rank(to) === RANK_8 || rank(to) === RANK_1)
+      ) {
+        var pieces = [QUEEN, ROOK, BISHOP, KNIGHT]
+        for (var i = 0, len = pieces.length; i < len; i++) {
+          moves.push(build_move(board, from, to, flags, pieces[i]))
+        }
+      } else {
+        moves.push(build_move(board, from, to, flags))
+      }
+    }
+
+    var moves = []
+    var us = turn
+    var them = swap_color(us)
+    var second_rank = { b: RANK_7, w: RANK_2 }
+
+    var first_sq = SQUARES.a8
+    var last_sq = SQUARES.h1
+    var single_square = false
+
+    /* do we want legal moves? */
+    var legal =
+      typeof options !== 'undefined' && 'legal' in options
+        ? options.legal
+        : true
+
+    /* are we generating moves for a single square? */
+    if (typeof options !== 'undefined' && 'square' in options) {
+      if (options.square in SQUARES) {
+        first_sq = last_sq = SQUARES[options.square]
+        single_square = true
+      } else {
+        /* invalid square */
+        return []
+      }
+    }
+
+    for (var i = first_sq; i <= last_sq; i++) {
+      /* did we run off the end of the board */
+      if (i & 0x88) {
+        i += 7
+        continue
+      }
+
+      var piece = board[i]
+      if (piece == null || piece.color !== us) {
+        continue
+      }
+
+      if (piece.type === PAWN) {
+        /* single square, non-capturing */
+        var square = i + PAWN_OFFSETS[us][0]
+        if (board[square] == null) {
+          add_move(board, moves, i, square, BITS.NORMAL)
+
+          /* double square */
+          var square = i + PAWN_OFFSETS[us][1]
+          if (second_rank[us] === rank(i) && board[square] == null) {
+            add_move(board, moves, i, square, BITS.BIG_PAWN)
+          }
+        }
+
+        /* pawn captures */
+        for (j = 2; j < 4; j++) {
+          var square = i + PAWN_OFFSETS[us][j]
+          if (square & 0x88) continue
+
+          if (board[square] != null && board[square].color === them) {
+            add_move(board, moves, i, square, BITS.CAPTURE)
+          } else if (square === ep_square) {
+            add_move(board, moves, i, ep_square, BITS.EP_CAPTURE)
+          }
+        }
+      } else {
+        for (var j = 0, len = PIECE_OFFSETS[piece.type].length; j < len; j++) {
+          var offset = PIECE_OFFSETS[piece.type][j]
+          var square = i
+
+          while (true) {
+            square += offset
+            if (square & 0x88) break
+
+            if (board[square] == null) {
+              add_move(board, moves, i, square, BITS.NORMAL)
+            } else {
+              if (board[square].color === us) break
+              add_move(board, moves, i, square, BITS.CAPTURE)
+              break
             }
+
+            /* break, if knight or king */
+            if (piece.type === 'n' || piece.type === 'k') break
           }
         }
       }
     }
-    return res;
-  }
-  _applyRaw(m) {
-    const snap = {
-      m, turn: this._turn, castling: this._castling, ep: this._ep, half: this._half, full: this._full,
-      capturedPiece: this._b[m.r2][m.c2], epCaptured: null, epRow: m.r1
-    };
-    const moving = this._b[m.r1][m.c1];
-    this._b[m.r1][m.c1] = null;
-    if (m.flags === 'e') {
-      snap.epCaptured = this._b[m.r1][m.c2];
-      this._b[m.r1][m.c2] = null;
-    }
-    this._b[m.r2][m.c2] = m.promotion ? { color: moving.color, type: m.promotion } : moving;
-    if (m.flags === 'k') { this._b[m.r1][5] = this._b[m.r1][7]; this._b[m.r1][7] = null; }
-    if (m.flags === 'q') { this._b[m.r1][3] = this._b[m.r1][0]; this._b[m.r1][0] = null; }
-    // Castling rights update
-    let cr = this._castling;
-    if (moving.type === 'k') cr = cr.replace(moving.color === 'w' ? /[KQ]/g : /[kq]/g, '');
-    if (m.from === 'h1' || m.to === 'h1') cr = cr.replace('K', '');
-    if (m.from === 'a1' || m.to === 'a1') cr = cr.replace('Q', '');
-    if (m.from === 'h8' || m.to === 'h8') cr = cr.replace('k', '');
-    if (m.from === 'a8' || m.to === 'a8') cr = cr.replace('q', '');
-    this._castling = cr;
-    this._ep = m.flags === 'b' ? this._rcToSq((m.r1 + m.r2) / 2, m.c1) : null;
-    this._half = (moving.type === 'p' || m.captured) ? 0 : this._half + 1;
-    if (this._turn === 'b') this._full++;
-    this._turn = this._turn === 'w' ? 'b' : 'w';
-    return snap;
-  }
-  _undoRaw(snap) {
-    const m = snap.m;
-    this._turn = snap.turn;
-    this._castling = snap.castling;
-    this._ep = snap.ep;
-    this._half = snap.half;
-    this._full = snap.full;
-    const moved = this._b[m.r2][m.c2];
-    this._b[m.r1][m.c1] = m.promotion ? { color: moved.color, type: 'p' } : moved;
-    this._b[m.r2][m.c2] = snap.capturedPiece;
-    if (m.flags === 'e') this._b[m.r1][m.c2] = snap.epCaptured;
-    if (m.flags === 'k') { this._b[m.r1][7] = this._b[m.r1][5]; this._b[m.r1][5] = null; }
-    if (m.flags === 'q') { this._b[m.r1][0] = this._b[m.r1][3]; this._b[m.r1][3] = null; }
-  }
-  _legalMovesInternal(onlySq = null) {
-    const us = this._turn;
-    const pseudo = this._pseudoMoves(onlySq);
-    const legal = [];
-    for (const m of pseudo) {
-      const snap = this._applyRaw(m);
-      if (!this.in_check(us)) legal.push(m);
-      this._undoRaw(snap);
-    }
-    return legal;
-  }
-  _buildSan(m, allLegal) {
-    let san = '';
-    if (m.flags === 'k') san = 'O-O';
-    else if (m.flags === 'q') san = 'O-O-O';
-    else {
-      if (m.piece !== 'p') {
-        san += m.piece.toUpperCase();
-        const ambig = allLegal.filter(o => o.piece === m.piece && o.to === m.to && o.from !== m.from);
-        if (ambig.length > 0) {
-          const sameFile = ambig.some(o => o.from[0] === m.from[0]);
-          const sameRank = ambig.some(o => o.from[1] === m.from[1]);
-          if (!sameFile) san += m.from[0];
-          else if (!sameRank) san += m.from[1];
-          else san += m.from;
+
+    /* check for castling if: a) we're generating all moves, or b) we're doing
+     * single square move generation on the king's square
+     */
+    if (!single_square || last_sq === kings[us]) {
+      /* king-side castling */
+      if (castling[us] & BITS.KSIDE_CASTLE) {
+        var castling_from = kings[us]
+        var castling_to = castling_from + 2
+
+        if (
+          board[castling_from + 1] == null &&
+          board[castling_to] == null &&
+          !attacked(them, kings[us]) &&
+          !attacked(them, castling_from + 1) &&
+          !attacked(them, castling_to)
+        ) {
+          add_move(board, moves, kings[us], castling_to, BITS.KSIDE_CASTLE)
         }
-      } else if (m.captured) {
-        san += m.from[0];
       }
-      if (m.captured) san += 'x';
-      san += m.to;
-      if (m.promotion) san += '=' + m.promotion.toUpperCase();
-    }
-    const snap = this._applyRaw(m);
-    if (this.in_check(this._turn)) {
-      const oppLegal = this._legalMovesInternal();
-      san += oppLegal.length === 0 ? '#' : '+';
-    }
-    this._undoRaw(snap);
-    return san;
-  }
-  moves(opts = {}) {
-    const all = this._legalMovesInternal(null);
-    const filtered = opts.square ? all.filter(m => m.from === opts.square) : all;
-    if (!opts.verbose) return filtered.map(m => this._buildSan(m, all));
-    return filtered.map(m => ({ ...m, san: this._buildSan(m, all) }));
-  }
-  move(input) {
-    const all = this._legalMovesInternal(null);
-    let chosen = null;
-    if (typeof input === 'string') {
-      const target = input.replace(/[+#!?]+$/g, '').trim();
-      for (const m of all) {
-        const s = this._buildSan(m, all);
-        if (s === input || s.replace(/[+#]+$/g, '') === target) { chosen = { ...m, san: s }; break; }
-      }
-    } else if (input && typeof input === 'object') {
-      for (const m of all) {
-        if (m.from === input.from && m.to === input.to && (!m.promotion || m.promotion === (input.promotion || 'q'))) {
-          chosen = { ...m, san: this._buildSan(m, all) };
-          break;
+
+      /* queen-side castling */
+      if (castling[us] & BITS.QSIDE_CASTLE) {
+        var castling_from = kings[us]
+        var castling_to = castling_from - 2
+
+        if (
+          board[castling_from - 1] == null &&
+          board[castling_from - 2] == null &&
+          board[castling_from - 3] == null &&
+          !attacked(them, kings[us]) &&
+          !attacked(them, castling_from - 1) &&
+          !attacked(them, castling_to)
+        ) {
+          add_move(board, moves, kings[us], castling_to, BITS.QSIDE_CASTLE)
         }
       }
     }
-    if (!chosen) return null;
-    const snap = this._applyRaw(chosen);
-    snap.san = chosen.san;
-    this._history.push(snap);
-    return chosen;
-  }
-  undo() {
-    if (this._history.length === 0) return null;
-    const snap = this._history.pop();
-    this._undoRaw(snap);
-    return snap.m;
-  }
-  history(opts = {}) {
-    if (opts.verbose) return this._history.map(h => ({ ...h.m, san: h.san }));
-    return this._history.map(h => h.san);
-  }
-  in_checkmate() { return this.in_check() && this._legalMovesInternal().length === 0; }
-  in_stalemate() { return !this.in_check() && this._legalMovesInternal().length === 0; }
-  in_threefold_repetition() { return false; }
-  in_draw() { return this._half >= 100 || this.in_stalemate(); }
-  game_over() { return this._legalMovesInternal().length === 0 || this._half >= 100; }
-  load_pgn(pgn) {
-    this._headers = {};
-    let text = (pgn || '').replace(/\r/g, '');
-    const headerRegex = /^\s*\[(\w+)\s+"([^"]*)"\]\s*$/gm;
-    let hm;
-    while ((hm = headerRegex.exec(text)) !== null) {
-      this._headers[hm[1]] = hm[2];
+
+    /* return all pseudo-legal moves (this includes moves that allow the king
+     * to be captured)
+     */
+    if (!legal) {
+      return moves
     }
-    text = text.replace(/^\s*\[[^\]]*\]\s*$/gm, ' ');
-    // Strip comments { ... } and nested variations ( ... )
-    text = text.replace(/\{[^}]*\}/g, ' ');
-    let prev;
-    do { prev = text; text = text.replace(/\([^()]*\)/g, ' '); } while (text !== prev);
-    text = text.replace(/\$\d+/g, ' ');
-    const tokens = text.split(/\s+/).filter(Boolean);
-    this.load(this._headers.FEN || this.START_FEN);
-    let movedCount = 0;
-    for (let tok of tokens) {
-      if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)) break;
-      tok = tok.replace(/^\d+\.+/, '');
-      if (!tok || /^\d+$/.test(tok)) continue;
-      const m = this.move(tok);
-      if (!m) return false;
-      movedCount++;
+
+    /* filter out illegal moves */
+    var legal_moves = []
+    for (var i = 0, len = moves.length; i < len; i++) {
+      make_move(moves[i])
+      if (!king_attacked(us)) {
+        legal_moves.push(moves[i])
+      }
+      undo_move()
     }
-    return movedCount > 0;
+
+    return legal_moves
+  }
+
+  /* convert a move from 0x88 coordinates to Standard Algebraic Notation
+   * (SAN)
+   *
+   * @param {boolean} sloppy Use the sloppy SAN generator to work around over
+   * disambiguation bugs in Fritz and Chessbase.  See below:
+   *
+   * r1bqkbnr/ppp2ppp/2n5/1B1pP3/4P3/8/PPPP2PP/RNBQK1NR b KQkq - 2 4
+   * 4. ... Nge7 is overly disambiguated because the knight on c6 is pinned
+   * 4. ... Ne7 is technically the valid SAN
+   */
+  function move_to_san(move, sloppy) {
+    var output = ''
+
+    if (move.flags & BITS.KSIDE_CASTLE) {
+      output = 'O-O'
+    } else if (move.flags & BITS.QSIDE_CASTLE) {
+      output = 'O-O-O'
+    } else {
+      var disambiguator = get_disambiguator(move, sloppy)
+
+      if (move.piece !== PAWN) {
+        output += move.piece.toUpperCase() + disambiguator
+      }
+
+      if (move.flags & (BITS.CAPTURE | BITS.EP_CAPTURE)) {
+        if (move.piece === PAWN) {
+          output += algebraic(move.from)[0]
+        }
+        output += 'x'
+      }
+
+      output += algebraic(move.to)
+
+      if (move.flags & BITS.PROMOTION) {
+        output += '=' + move.promotion.toUpperCase()
+      }
+    }
+
+    make_move(move)
+    if (in_check()) {
+      if (in_checkmate()) {
+        output += '#'
+      } else {
+        output += '+'
+      }
+    }
+    undo_move()
+
+    return output
+  }
+
+  // parses all of the decorators out of a SAN string
+  function stripped_san(move) {
+    return move.replace(/=/, '').replace(/[+#]?[?!]*$/, '')
+  }
+
+  function attacked(color, square) {
+    for (var i = SQUARES.a8; i <= SQUARES.h1; i++) {
+      /* did we run off the end of the board */
+      if (i & 0x88) {
+        i += 7
+        continue
+      }
+
+      /* if empty square or wrong color */
+      if (board[i] == null || board[i].color !== color) continue
+
+      var piece = board[i]
+      var difference = i - square
+      var index = difference + 119
+
+      if (ATTACKS[index] & (1 << SHIFTS[piece.type])) {
+        if (piece.type === PAWN) {
+          if (difference > 0) {
+            if (piece.color === WHITE) return true
+          } else {
+            if (piece.color === BLACK) return true
+          }
+          continue
+        }
+
+        /* if the piece is a knight or a king */
+        if (piece.type === 'n' || piece.type === 'k') return true
+
+        var offset = RAYS[index]
+        var j = i + offset
+
+        var blocked = false
+        while (j !== square) {
+          if (board[j] != null) {
+            blocked = true
+            break
+          }
+          j += offset
+        }
+
+        if (!blocked) return true
+      }
+    }
+
+    return false
+  }
+
+  function king_attacked(color) {
+    return attacked(swap_color(color), kings[color])
+  }
+
+  function in_check() {
+    return king_attacked(turn)
+  }
+
+  function in_checkmate() {
+    return in_check() && generate_moves().length === 0
+  }
+
+  function in_stalemate() {
+    return !in_check() && generate_moves().length === 0
+  }
+
+  function insufficient_material() {
+    var pieces = {}
+    var bishops = []
+    var num_pieces = 0
+    var sq_color = 0
+
+    for (var i = SQUARES.a8; i <= SQUARES.h1; i++) {
+      sq_color = (sq_color + 1) % 2
+      if (i & 0x88) {
+        i += 7
+        continue
+      }
+
+      var piece = board[i]
+      if (piece) {
+        pieces[piece.type] = piece.type in pieces ? pieces[piece.type] + 1 : 1
+        if (piece.type === BISHOP) {
+          bishops.push(sq_color)
+        }
+        num_pieces++
+      }
+    }
+
+    /* k vs. k */
+    if (num_pieces === 2) {
+      return true
+    } else if (
+      /* k vs. kn .... or .... k vs. kb */
+      num_pieces === 3 &&
+      (pieces[BISHOP] === 1 || pieces[KNIGHT] === 1)
+    ) {
+      return true
+    } else if (num_pieces === pieces[BISHOP] + 2) {
+      /* kb vs. kb where any number of bishops are all on the same color */
+      var sum = 0
+      var len = bishops.length
+      for (var i = 0; i < len; i++) {
+        sum += bishops[i]
+      }
+      if (sum === 0 || sum === len) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  function in_threefold_repetition() {
+    /* TODO: while this function is fine for casual use, a better
+     * implementation would use a Zobrist key (instead of FEN). the
+     * Zobrist key would be maintained in the make_move/undo_move functions,
+     * avoiding the costly that we do below.
+     */
+    var moves = []
+    var positions = {}
+    var repetition = false
+
+    while (true) {
+      var move = undo_move()
+      if (!move) break
+      moves.push(move)
+    }
+
+    while (true) {
+      /* remove the last two fields in the FEN string, they're not needed
+       * when checking for draw by rep */
+      var fen = generate_fen()
+        .split(' ')
+        .slice(0, 4)
+        .join(' ')
+
+      /* has the position occurred three or move times */
+      positions[fen] = fen in positions ? positions[fen] + 1 : 1
+      if (positions[fen] >= 3) {
+        repetition = true
+      }
+
+      if (!moves.length) {
+        break
+      }
+      make_move(moves.pop())
+    }
+
+    return repetition
+  }
+
+  function push(move) {
+    history.push({
+      move: move,
+      kings: { b: kings.b, w: kings.w },
+      turn: turn,
+      castling: { b: castling.b, w: castling.w },
+      ep_square: ep_square,
+      half_moves: half_moves,
+      move_number: move_number
+    })
+  }
+
+  function make_move(move) {
+    var us = turn
+    var them = swap_color(us)
+    push(move)
+
+    board[move.to] = board[move.from]
+    board[move.from] = null
+
+    /* if ep capture, remove the captured pawn */
+    if (move.flags & BITS.EP_CAPTURE) {
+      if (turn === BLACK) {
+        board[move.to - 16] = null
+      } else {
+        board[move.to + 16] = null
+      }
+    }
+
+    /* if pawn promotion, replace with new piece */
+    if (move.flags & BITS.PROMOTION) {
+      board[move.to] = { type: move.promotion, color: us }
+    }
+
+    /* if we moved the king */
+    if (board[move.to].type === KING) {
+      kings[board[move.to].color] = move.to
+
+      /* if we castled, move the rook next to the king */
+      if (move.flags & BITS.KSIDE_CASTLE) {
+        var castling_to = move.to - 1
+        var castling_from = move.to + 1
+        board[castling_to] = board[castling_from]
+        board[castling_from] = null
+      } else if (move.flags & BITS.QSIDE_CASTLE) {
+        var castling_to = move.to + 1
+        var castling_from = move.to - 2
+        board[castling_to] = board[castling_from]
+        board[castling_from] = null
+      }
+
+      /* turn off castling */
+      castling[us] = ''
+    }
+
+    /* turn off castling if we move a rook */
+    if (castling[us]) {
+      for (var i = 0, len = ROOKS[us].length; i < len; i++) {
+        if (
+          move.from === ROOKS[us][i].square &&
+          castling[us] & ROOKS[us][i].flag
+        ) {
+          castling[us] ^= ROOKS[us][i].flag
+          break
+        }
+      }
+    }
+
+    /* turn off castling if we capture a rook */
+    if (castling[them]) {
+      for (var i = 0, len = ROOKS[them].length; i < len; i++) {
+        if (
+          move.to === ROOKS[them][i].square &&
+          castling[them] & ROOKS[them][i].flag
+        ) {
+          castling[them] ^= ROOKS[them][i].flag
+          break
+        }
+      }
+    }
+
+    /* if big pawn move, update the en passant square */
+    if (move.flags & BITS.BIG_PAWN) {
+      if (turn === 'b') {
+        ep_square = move.to - 16
+      } else {
+        ep_square = move.to + 16
+      }
+    } else {
+      ep_square = EMPTY
+    }
+
+    /* reset the 50 move counter if a pawn is moved or a piece is captured */
+    if (move.piece === PAWN) {
+      half_moves = 0
+    } else if (move.flags & (BITS.CAPTURE | BITS.EP_CAPTURE)) {
+      half_moves = 0
+    } else {
+      half_moves++
+    }
+
+    if (turn === BLACK) {
+      move_number++
+    }
+    turn = swap_color(turn)
+  }
+
+  function undo_move() {
+    var old = history.pop()
+    if (old == null) {
+      return null
+    }
+
+    var move = old.move
+    kings = old.kings
+    turn = old.turn
+    castling = old.castling
+    ep_square = old.ep_square
+    half_moves = old.half_moves
+    move_number = old.move_number
+
+    var us = turn
+    var them = swap_color(turn)
+
+    board[move.from] = board[move.to]
+    board[move.from].type = move.piece // to undo any promotions
+    board[move.to] = null
+
+    if (move.flags & BITS.CAPTURE) {
+      board[move.to] = { type: move.captured, color: them }
+    } else if (move.flags & BITS.EP_CAPTURE) {
+      var index
+      if (us === BLACK) {
+        index = move.to - 16
+      } else {
+        index = move.to + 16
+      }
+      board[index] = { type: PAWN, color: them }
+    }
+
+    if (move.flags & (BITS.KSIDE_CASTLE | BITS.QSIDE_CASTLE)) {
+      var castling_to, castling_from
+      if (move.flags & BITS.KSIDE_CASTLE) {
+        castling_to = move.to + 1
+        castling_from = move.to - 1
+      } else if (move.flags & BITS.QSIDE_CASTLE) {
+        castling_to = move.to - 2
+        castling_from = move.to + 1
+      }
+
+      board[castling_to] = board[castling_from]
+      board[castling_from] = null
+    }
+
+    return move
+  }
+
+  /* this function is used to uniquely identify ambiguous moves */
+  function get_disambiguator(move, sloppy) {
+    var moves = generate_moves({ legal: !sloppy })
+
+    var from = move.from
+    var to = move.to
+    var piece = move.piece
+
+    var ambiguities = 0
+    var same_rank = 0
+    var same_file = 0
+
+    for (var i = 0, len = moves.length; i < len; i++) {
+      var ambig_from = moves[i].from
+      var ambig_to = moves[i].to
+      var ambig_piece = moves[i].piece
+
+      /* if a move of the same piece type ends on the same to square, we'll
+       * need to add a disambiguator to the algebraic notation
+       */
+      if (piece === ambig_piece && from !== ambig_from && to === ambig_to) {
+        ambiguities++
+
+        if (rank(from) === rank(ambig_from)) {
+          same_rank++
+        }
+
+        if (file(from) === file(ambig_from)) {
+          same_file++
+        }
+      }
+    }
+
+    if (ambiguities > 0) {
+      /* if there exists a similar moving piece on the same rank and file as
+       * the move in question, use the square as the disambiguator
+       */
+      if (same_rank > 0 && same_file > 0) {
+        return algebraic(from)
+      } else if (same_file > 0) {
+        /* if the moving piece rests on the same file, use the rank symbol as the
+         * disambiguator
+         */
+        return algebraic(from).charAt(1)
+      } else {
+        /* else use the file symbol */
+        return algebraic(from).charAt(0)
+      }
+    }
+
+    return ''
+  }
+
+  function ascii() {
+    var s = '   +------------------------+\n'
+    for (var i = SQUARES.a8; i <= SQUARES.h1; i++) {
+      /* display the rank */
+      if (file(i) === 0) {
+        s += ' ' + '87654321'[rank(i)] + ' |'
+      }
+
+      /* empty piece */
+      if (board[i] == null) {
+        s += ' . '
+      } else {
+        var piece = board[i].type
+        var color = board[i].color
+        var symbol = color === WHITE ? piece.toUpperCase() : piece.toLowerCase()
+        s += ' ' + symbol + ' '
+      }
+
+      if ((i + 1) & 0x88) {
+        s += '|\n'
+        i += 8
+      }
+    }
+    s += '   +------------------------+\n'
+    s += '     a  b  c  d  e  f  g  h\n'
+
+    return s
+  }
+
+  // convert a move from Standard Algebraic Notation (SAN) to 0x88 coordinates
+  function move_from_san(move, sloppy) {
+    // strip off any move decorations: e.g Nf3+?!
+    var clean_move = stripped_san(move)
+
+    // if we're using the sloppy parser run a regex to grab piece, to, and from
+    // this should parse invalid SAN like: Pe2-e4, Rc1c4, Qf3xf7
+    if (sloppy) {
+      var matches = clean_move.match(
+        /([pnbrqkPNBRQK])?([a-h][1-8])x?-?([a-h][1-8])([qrbnQRBN])?/
+      )
+      if (matches) {
+        var piece = matches[1]
+        var from = matches[2]
+        var to = matches[3]
+        var promotion = matches[4]
+      }
+    }
+
+    var moves = generate_moves()
+    for (var i = 0, len = moves.length; i < len; i++) {
+      // try the strict parser first, then the sloppy parser if requested
+      // by the user
+      if (
+        clean_move === stripped_san(move_to_san(moves[i])) ||
+        (sloppy && clean_move === stripped_san(move_to_san(moves[i], true)))
+      ) {
+        return moves[i]
+      } else {
+        if (
+          matches &&
+          (!piece || piece.toLowerCase() == moves[i].piece) &&
+          SQUARES[from] == moves[i].from &&
+          SQUARES[to] == moves[i].to &&
+          (!promotion || promotion.toLowerCase() == moves[i].promotion)
+        ) {
+          return moves[i]
+        }
+      }
+    }
+
+    return null
+  }
+
+  /*****************************************************************************
+   * UTILITY FUNCTIONS
+   ****************************************************************************/
+  function rank(i) {
+    return i >> 4
+  }
+
+  function file(i) {
+    return i & 15
+  }
+
+  function algebraic(i) {
+    var f = file(i),
+      r = rank(i)
+    return 'abcdefgh'.substring(f, f + 1) + '87654321'.substring(r, r + 1)
+  }
+
+  function swap_color(c) {
+    return c === WHITE ? BLACK : WHITE
+  }
+
+  function is_digit(c) {
+    return '0123456789'.indexOf(c) !== -1
+  }
+
+  /* pretty = external move object */
+  function make_pretty(ugly_move) {
+    var move = clone(ugly_move)
+    move.san = move_to_san(move, false)
+    move.to = algebraic(move.to)
+    move.from = algebraic(move.from)
+
+    var flags = ''
+
+    for (var flag in BITS) {
+      if (BITS[flag] & move.flags) {
+        flags += FLAGS[flag]
+      }
+    }
+    move.flags = flags
+
+    return move
+  }
+
+  function clone(obj) {
+    var dupe = obj instanceof Array ? [] : {}
+
+    for (var property in obj) {
+      if (typeof property === 'object') {
+        dupe[property] = clone(obj[property])
+      } else {
+        dupe[property] = obj[property]
+      }
+    }
+
+    return dupe
+  }
+
+  function trim(str) {
+    return str.replace(/^\s+|\s+$/g, '')
+  }
+
+  /*****************************************************************************
+   * DEBUGGING UTILITIES
+   ****************************************************************************/
+  function perft(depth) {
+    var moves = generate_moves({ legal: false })
+    var nodes = 0
+    var color = turn
+
+    for (var i = 0, len = moves.length; i < len; i++) {
+      make_move(moves[i])
+      if (!king_attacked(color)) {
+        if (depth - 1 > 0) {
+          var child_nodes = perft(depth - 1)
+          nodes += child_nodes
+        } else {
+          nodes++
+        }
+      }
+      undo_move()
+    }
+
+    return nodes
+  }
+
+  return {
+    /***************************************************************************
+     * PUBLIC CONSTANTS (is there a better way to do this?)
+     **************************************************************************/
+    WHITE: WHITE,
+    BLACK: BLACK,
+    PAWN: PAWN,
+    KNIGHT: KNIGHT,
+    BISHOP: BISHOP,
+    ROOK: ROOK,
+    QUEEN: QUEEN,
+    KING: KING,
+    SQUARES: (function() {
+      /* from the ECMA-262 spec (section 12.6.4):
+       * "The mechanics of enumerating the properties ... is
+       * implementation dependent"
+       * so: for (var sq in SQUARES) { keys.push(sq); } might not be
+       * ordered correctly
+       */
+      var keys = []
+      for (var i = SQUARES.a8; i <= SQUARES.h1; i++) {
+        if (i & 0x88) {
+          i += 7
+          continue
+        }
+        keys.push(algebraic(i))
+      }
+      return keys
+    })(),
+    FLAGS: FLAGS,
+
+    /***************************************************************************
+     * PUBLIC API
+     **************************************************************************/
+    load: function(fen) {
+      return load(fen)
+    },
+
+    reset: function() {
+      return reset()
+    },
+
+    moves: function(options) {
+      /* The internal representation of a chess move is in 0x88 format, and
+       * not meant to be human-readable.  The code below converts the 0x88
+       * square coordinates to algebraic coordinates.  It also prunes an
+       * unnecessary move keys resulting from a verbose call.
+       */
+
+      var ugly_moves = generate_moves(options)
+      var moves = []
+
+      for (var i = 0, len = ugly_moves.length; i < len; i++) {
+        /* does the user want a full move object (most likely not), or just
+         * SAN
+         */
+        if (
+          typeof options !== 'undefined' &&
+          'verbose' in options &&
+          options.verbose
+        ) {
+          moves.push(make_pretty(ugly_moves[i]))
+        } else {
+          moves.push(move_to_san(ugly_moves[i], false))
+        }
+      }
+
+      return moves
+    },
+
+    in_check: function() {
+      return in_check()
+    },
+
+    in_checkmate: function() {
+      return in_checkmate()
+    },
+
+    in_stalemate: function() {
+      return in_stalemate()
+    },
+
+    in_draw: function() {
+      return (
+        half_moves >= 100 ||
+        in_stalemate() ||
+        insufficient_material() ||
+        in_threefold_repetition()
+      )
+    },
+
+    insufficient_material: function() {
+      return insufficient_material()
+    },
+
+    in_threefold_repetition: function() {
+      return in_threefold_repetition()
+    },
+
+    game_over: function() {
+      return (
+        half_moves >= 100 ||
+        in_checkmate() ||
+        in_stalemate() ||
+        insufficient_material() ||
+        in_threefold_repetition()
+      )
+    },
+
+    validate_fen: function(fen) {
+      return validate_fen(fen)
+    },
+
+    fen: function() {
+      return generate_fen()
+    },
+
+    board: function() {
+      var output = [],
+        row = []
+
+      for (var i = SQUARES.a8; i <= SQUARES.h1; i++) {
+        if (board[i] == null) {
+          row.push(null)
+        } else {
+          row.push({ type: board[i].type, color: board[i].color })
+        }
+        if ((i + 1) & 0x88) {
+          output.push(row)
+          row = []
+          i += 8
+        }
+      }
+
+      return output
+    },
+
+    pgn: function(options) {
+      /* using the specification from http://www.chessclub.com/help/PGN-spec
+       * example for html usage: .pgn({ max_width: 72, newline_char: "<br />" })
+       */
+      var newline =
+        typeof options === 'object' && typeof options.newline_char === 'string'
+          ? options.newline_char
+          : '\n'
+      var max_width =
+        typeof options === 'object' && typeof options.max_width === 'number'
+          ? options.max_width
+          : 0
+      var result = []
+      var header_exists = false
+
+      /* add the PGN header headerrmation */
+      for (var i in header) {
+        /* TODO: order of enumerated properties in header object is not
+         * guaranteed, see ECMA-262 spec (section 12.6.4)
+         */
+        result.push('[' + i + ' "' + header[i] + '"]' + newline)
+        header_exists = true
+      }
+
+      if (header_exists && history.length) {
+        result.push(newline)
+      }
+
+      /* pop all of history onto reversed_history */
+      var reversed_history = []
+      while (history.length > 0) {
+        reversed_history.push(undo_move())
+      }
+
+      var moves = []
+      var move_string = ''
+
+      /* build the list of moves.  a move_string looks like: "3. e3 e6" */
+      while (reversed_history.length > 0) {
+        var move = reversed_history.pop()
+
+        /* if the position started with black to move, start PGN with 1. ... */
+        if (!history.length && move.color === 'b') {
+          move_string = move_number + '. ...'
+        } else if (move.color === 'w') {
+          /* store the previous generated move_string if we have one */
+          if (move_string.length) {
+            moves.push(move_string)
+          }
+          move_string = move_number + '.'
+        }
+
+        move_string = move_string + ' ' + move_to_san(move, false)
+        make_move(move)
+      }
+
+      /* are there any other leftover moves? */
+      if (move_string.length) {
+        moves.push(move_string)
+      }
+
+      /* is there a result? */
+      if (typeof header.Result !== 'undefined') {
+        moves.push(header.Result)
+      }
+
+      /* history should be back to what is was before we started generating PGN,
+       * so join together moves
+       */
+      if (max_width === 0) {
+        return result.join('') + moves.join(' ')
+      }
+
+      /* wrap the PGN output at max_width */
+      var current_width = 0
+      for (var i = 0; i < moves.length; i++) {
+        /* if the current move will push past max_width */
+        if (current_width + moves[i].length > max_width && i !== 0) {
+          /* don't end the line with whitespace */
+          if (result[result.length - 1] === ' ') {
+            result.pop()
+          }
+
+          result.push(newline)
+          current_width = 0
+        } else if (i !== 0) {
+          result.push(' ')
+          current_width++
+        }
+        result.push(moves[i])
+        current_width += moves[i].length
+      }
+
+      return result.join('')
+    },
+
+    load_pgn: function(pgn, options) {
+      // allow the user to specify the sloppy move parser to work around over
+      // disambiguation bugs in Fritz and Chessbase
+      var sloppy =
+        typeof options !== 'undefined' && 'sloppy' in options
+          ? options.sloppy
+          : false
+
+      function mask(str) {
+        return str.replace(/\\/g, '\\')
+      }
+
+      function has_keys(object) {
+        for (var key in object) {
+          return true
+        }
+        return false
+      }
+
+      function parse_pgn_header(header, options) {
+        var newline_char =
+          typeof options === 'object' &&
+          typeof options.newline_char === 'string'
+            ? options.newline_char
+            : '\r?\n'
+        var header_obj = {}
+        var headers = header.split(new RegExp(mask(newline_char)))
+        var key = ''
+        var value = ''
+
+        for (var i = 0; i < headers.length; i++) {
+          key = headers[i].replace(/^\[([A-Z][A-Za-z]*)\s.*\]$/, '$1')
+          value = headers[i].replace(/^\[[A-Za-z]+\s"(.*)"\]$/, '$1')
+          if (trim(key).length > 0) {
+            header_obj[key] = value
+          }
+        }
+
+        return header_obj
+      }
+
+      var newline_char =
+        typeof options === 'object' && typeof options.newline_char === 'string'
+          ? options.newline_char
+          : '\r?\n'
+
+      // RegExp to split header. Takes advantage of the fact that header and movetext
+      // will always have a blank line between them (ie, two newline_char's).
+      // With default newline_char, will equal: /^(\[((?:\r?\n)|.)*\])(?:\r?\n){2}/
+      var header_regex = new RegExp(
+        '^(\\[((?:' +
+          mask(newline_char) +
+          ')|.)*\\])' +
+          '(?:' +
+          mask(newline_char) +
+          '){2}'
+      )
+
+      // If no header given, begin with moves.
+      var header_string = header_regex.test(pgn)
+        ? header_regex.exec(pgn)[1]
+        : ''
+
+      // Put the board in the starting position
+      reset()
+
+      /* parse PGN header */
+      var headers = parse_pgn_header(header_string, options)
+      for (var key in headers) {
+        set_header([key, headers[key]])
+      }
+
+      /* load the starting position indicated by [Setup '1'] and
+       * [FEN position] */
+      if (headers['SetUp'] === '1') {
+        if (!('FEN' in headers && load(headers['FEN'], true))) {
+          // second argument to load: don't clear the headers
+          return false
+        }
+      }
+
+      /* delete header to get the moves */
+      var ms = pgn
+        .replace(header_string, '')
+        .replace(new RegExp(mask(newline_char), 'g'), ' ')
+
+      /* delete comments */
+      ms = ms.replace(/(\{[^}]+\})+?/g, '')
+
+      /* delete recursive annotation variations */
+      var rav_regex = /(\([^\(\)]+\))+?/g
+      while (rav_regex.test(ms)) {
+        ms = ms.replace(rav_regex, '')
+      }
+
+      /* delete move numbers */
+      ms = ms.replace(/\d+\.(\.\.)?/g, '')
+
+      /* delete ... indicating black to move */
+      ms = ms.replace(/\.\.\./g, '')
+
+      /* delete numeric annotation glyphs */
+      ms = ms.replace(/\$\d+/g, '')
+
+      /* trim and get array of moves */
+      var moves = trim(ms).split(new RegExp(/\s+/))
+
+      /* delete empty entries */
+      moves = moves
+        .join(',')
+        .replace(/,,+/g, ',')
+        .split(',')
+      var move = ''
+
+      for (var half_move = 0; half_move < moves.length - 1; half_move++) {
+        move = move_from_san(moves[half_move], sloppy)
+
+        /* move not possible! (don't clear the board to examine to show the
+         * latest valid position)
+         */
+        if (move == null) {
+          return false
+        } else {
+          make_move(move)
+        }
+      }
+
+      /* examine last move */
+      move = moves[moves.length - 1]
+      if (POSSIBLE_RESULTS.indexOf(move) > -1) {
+        if (has_keys(header) && typeof header.Result === 'undefined') {
+          set_header(['Result', move])
+        }
+      } else {
+        move = move_from_san(move, sloppy)
+        if (move == null) {
+          return false
+        } else {
+          make_move(move)
+        }
+      }
+      return true
+    },
+
+    header: function() {
+      return set_header(arguments)
+    },
+
+    ascii: function() {
+      return ascii()
+    },
+
+    turn: function() {
+      return turn
+    },
+
+    move: function(move, options) {
+      /* The move function can be called with in the following parameters:
+       *
+       * .move('Nxb7')      <- where 'move' is a case-sensitive SAN string
+       *
+       * .move({ from: 'h7', <- where the 'move' is a move object (additional
+       *         to :'h8',      fields are ignored)
+       *         promotion: 'q',
+       *      })
+       */
+
+      // allow the user to specify the sloppy move parser to work around over
+      // disambiguation bugs in Fritz and Chessbase
+      var sloppy =
+        typeof options !== 'undefined' && 'sloppy' in options
+          ? options.sloppy
+          : false
+
+      var move_obj = null
+
+      if (typeof move === 'string') {
+        move_obj = move_from_san(move, sloppy)
+      } else if (typeof move === 'object') {
+        var moves = generate_moves()
+
+        /* convert the pretty move object to an ugly move object */
+        for (var i = 0, len = moves.length; i < len; i++) {
+          if (
+            move.from === algebraic(moves[i].from) &&
+            move.to === algebraic(moves[i].to) &&
+            (!('promotion' in moves[i]) ||
+              move.promotion === moves[i].promotion)
+          ) {
+            move_obj = moves[i]
+            break
+          }
+        }
+      }
+
+      /* failed to find move */
+      if (!move_obj) {
+        return null
+      }
+
+      /* need to make a copy of move because we can't generate SAN after the
+       * move is made
+       */
+      var pretty_move = make_pretty(move_obj)
+
+      make_move(move_obj)
+
+      return pretty_move
+    },
+
+    undo: function() {
+      var move = undo_move()
+      return move ? make_pretty(move) : null
+    },
+
+    clear: function() {
+      return clear()
+    },
+
+    put: function(piece, square) {
+      return put(piece, square)
+    },
+
+    get: function(square) {
+      return get(square)
+    },
+
+    remove: function(square) {
+      return remove(square)
+    },
+
+    perft: function(depth) {
+      return perft(depth)
+    },
+
+    square_color: function(square) {
+      if (square in SQUARES) {
+        var sq_0x88 = SQUARES[square]
+        return (rank(sq_0x88) + file(sq_0x88)) % 2 === 0 ? 'light' : 'dark'
+      }
+
+      return null
+    },
+
+    history: function(options) {
+      var reversed_history = []
+      var move_history = []
+      var verbose =
+        typeof options !== 'undefined' &&
+        'verbose' in options &&
+        options.verbose
+
+      while (history.length > 0) {
+        reversed_history.push(undo_move())
+      }
+
+      while (reversed_history.length > 0) {
+        var move = reversed_history.pop()
+        if (verbose) {
+          move_history.push(make_pretty(move))
+        } else {
+          move_history.push(move_to_san(move))
+        }
+        make_move(move)
+      }
+
+      return move_history
+    }
   }
 }
+
+/* export Chess object if using node or any other CommonJS compatible
+ * environment */
+if (typeof exports !== 'undefined') exports.Chess = Chess
+/* export Chess object for any RequireJS compatible environment */
+if (typeof define !== 'undefined')
+  define(function() {
+    return Chess
+  })
+
 </script>
   <style>
     :root {
@@ -841,7 +2228,7 @@ class Chess {
             <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold mb-1">Brancas</div>
             <div id="revWhiteAcc" class="text-2xl font-extrabold font-mono-num text-white">--%</div>
             <div class="flex items-center justify-center gap-2 mt-1.5 text-[11px]">
-              <span class="text-slate-400">ELO Est.: <strong id="revWhiteElo" class="text-emerald-400 font-mono-num">----</strong></span>
+              <span class="text-slate-400">Lances: <strong id="revWhiteElo" class="text-emerald-400 font-mono-num">----</strong></span>
               <span class="text-slate-600">•</span>
               <span class="text-slate-400">ACPL: <strong id="revWhiteAcpl" class="text-slate-200 font-mono-num">--</strong></span>
             </div>
@@ -850,7 +2237,7 @@ class Chess {
             <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold mb-1">Pretas</div>
             <div id="revBlackAcc" class="text-2xl font-extrabold font-mono-num text-white">--%</div>
             <div class="flex items-center justify-center gap-2 mt-1.5 text-[11px]">
-              <span class="text-slate-400">ELO Est.: <strong id="revBlackElo" class="text-emerald-400 font-mono-num">----</strong></span>
+              <span class="text-slate-400">Lances: <strong id="revBlackElo" class="text-emerald-400 font-mono-num">----</strong></span>
               <span class="text-slate-600">•</span>
               <span class="text-slate-400">ACPL: <strong id="revBlackAcpl" class="text-slate-200 font-mono-num">--</strong></span>
             </div>
@@ -934,7 +2321,7 @@ class Chess {
             </div>
           </div>
           <div id="eloConfidenceBox" class="text-[10.5px] text-slate-400 bg-[#121720] rounded-lg px-2.5 py-1.5 border border-[#222c3d]">
-            Estimativa estatística com intervalo de incerteza aparecerá após a análise.
+            A precisão do perfil considera decisões com duas ou mais opções legais.
           </div>
         </div>
 
@@ -971,7 +2358,7 @@ class Chess {
               <i data-lucide="microscope" class="w-3.5 h-3.5"></i>
               Análise Profunda do Lance Selecionado
             </span>
-            <span id="lessonDeltaBadge" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-slate-800 text-slate-300">ΔW: 0.0%</span>
+            <span id="lessonDeltaBadge" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-slate-800 text-slate-300">ΔE: 0.0%</span>
           </div>
           <p id="lessonSpecificText" class="text-xs text-slate-200 leading-relaxed">
             Clique em um lance acima para ver a explicação tática, posicional e matemática detalhada diretamente no tabuleiro.
@@ -1018,7 +2405,8 @@ class Chess {
               <select id="depthSelect" class="bg-[#121720] text-xs font-mono-num text-white border border-[#303a4d] rounded px-1.5 py-0.5">
                 <option value="10">10 (Rápido)</option>
                 <option value="14" selected>14 (Preciso)</option>
-                <option value="18">18 (Profundo)</option>
+                <option value="18">18 · Profunda</option>
+                <option value="22">22 · Estudo longo</option>
               </select>
             </div>
           </div>
@@ -1053,10 +2441,10 @@ class Chess {
           <div class="grid grid-cols-2 gap-2 text-xs">
             <div class="bg-[#131822] p-2.5 rounded-lg border border-[#263042]">
               <div class="text-[10px] text-slate-400">WDL (Vitória / Empate / Derrota)</div>
-              <div id="mathWinWhite" class="font-mono-num font-bold text-white text-xs mt-0.5">35% / 30% / 35%</div>
+              <div id="mathWinWhite" class="font-mono-num font-bold text-white text-xs mt-0.5">—</div>
             </div>
             <div class="bg-[#131822] p-2.5 rounded-lg border border-[#263042]">
-              <div class="text-[10px] text-slate-400">Dificuldade Humana D(m)</div>
+              <div class="text-[10px] text-slate-400">Dificuldade estimada (heurística)</div>
               <div id="mathDifficulty" class="font-mono-num font-bold text-purple-300 text-sm mt-0.5">0.00 nats</div>
             </div>
             <div class="bg-[#131822] p-2.5 rounded-lg border border-[#263042]">
@@ -1072,7 +2460,7 @@ class Chess {
             Vetor Δx(s): navegue para um lance para ver as mudanças posicionais mensuráveis.
           </div>
           <p class="text-[10px] text-slate-400 mt-2 leading-relaxed">
-            Precisão por lance: <span class="font-mono-num text-slate-300">Aᵢ = 100·e<sup>−5.0·ΔEPᵢ</sup></span> • Dificuldade: <span class="font-mono-num text-slate-300">D(m) = −ln P(m|s)</span> • Suporte automático a Tablebase Syzygy (≤7 peças).
+            Precisão do aplicativo por lance: <span class="font-mono-num text-slate-300">Aᵢ = 100·e<sup>−5.0·ΔEPᵢ</sup></span> • Dificuldade: <span class="font-mono-num text-slate-300">D(m) = −ln P(m|s)</span> • ΔEP é a perda de resultado esperado, com empate valendo meio ponto. A dificuldade é um indicador heurístico. <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.1">Stockfish.js 19.0.1 · fonte e GPLv3</a>.
           </p>
         </div>
 
@@ -1307,7 +2695,7 @@ class Chess {
         'Calcule todas as capturas forçadas (xeque, captura, ameaça) pelo menos 3 lances adiante.',
         'Confirme que, após aceitar o sacrifício, o oponente não possui um recurso defensivo intermediário (Zwischenzug).'
       ],
-      math: 'Critério Matemático: Redução imediata de material aparente com ΔW ≤ 1.5% e manutenção ou ganho de vantagem real (W ≥ 58%) em posição aguda.'
+      math: 'Sacrifício candidato na primeira variante, com aceitação pela defesa principal e déficit mínimo de dois pontos de material após a resposta. Resultado esperado ≥ 48% e distância da segunda opção ≥ 3 p.p.'
     },
     great: {
       key: 'great', label: 'Grande Lance', symbol: '!', color: '#5c8bb0', bg: 'rgba(92,139,176,0.2)',
@@ -1317,7 +2705,7 @@ class Chess {
         'Desconfie de lances "automáticos" quando o adversário acabou de criar uma ameaça tática.',
         'Priorize lances que atacam e defendem simultaneamente.'
       ],
-      math: 'Critério Matemático: ΔW ≤ 1.5% combinado com alto Índice de Agudeza (diferença PV1 − PV2 ≥ 150 centipeões).'
+      math: 'Primeira variante com vantagem de pelo menos 12 p.p. sobre a segunda opção avaliada.'
     },
     best: {
       key: 'best', label: 'Melhor', symbol: '★', color: '#96bc4b', bg: 'rgba(150,188,75,0.18)',
@@ -1327,7 +2715,7 @@ class Chess {
         'Antes de jogar, pergunte: "Qual é a melhor resposta do meu oponente?"',
         'Mantenha a coordenação entre torres, damas e peças menores.'
       ],
-      math: 'Critério Matemático: Perda de probabilidade de vitória ΔW ≤ 1.5% em relação à linha principal (PV1).'
+      math: 'O lance coincide com a primeira variante na profundidade indicada.'
     },
     excellent: {
       key: 'excellent', label: 'Excelente', symbol: '✓', color: '#96bc4b', bg: 'rgba(150,188,75,0.12)',
@@ -1337,7 +2725,7 @@ class Chess {
         'Observe por que o motor preferiu ligeiramente outra ordem de lances.',
         'Continue acumulando pequenas vantagens (casas fracas, coluna aberta, par de bispos).'
       ],
-      math: 'Critério Matemático: 1.5% < ΔW ≤ 4.0% na curva logística de probabilidade de vitória.'
+      math: 'Alternativa cuja perda de resultado esperado é de até 4 p.p.'
     },
     good: {
       key: 'good', label: 'Bom', symbol: '•', color: '#7ea87b', bg: 'rgba(126,168,123,0.12)',
@@ -1347,7 +2735,7 @@ class Chess {
         'Verifique se você perdeu um tempo (iniciativa) permitindo o oponente se reorganizar.',
         'Em posições melhores, busque restringir o contrajogo adversário antes de atacar.'
       ],
-      math: 'Critério Matemático: 4.0% < ΔW ≤ 8.0% — pequeno desvio posicional sem comprometer a avaliação geral.'
+      math: 'Perda acima de 4 e até 8 p.p. de resultado esperado.'
     },
     book: {
       key: 'book', label: 'Livro', symbol: '📖', color: '#c49a6c', bg: 'rgba(196,154,108,0.16)',
@@ -1357,7 +2745,7 @@ class Chess {
         'Priorize desenvolver cavalos e bispos antes de mover a mesma peça duas vezes.',
         'Coloque o rei em segurança (roque) antes de abrir o centro.'
       ],
-      math: 'Critério: Correspondência com o repertório teórico ECO nas fases iniciais da partida.'
+      math: 'A sequência jogada está no repertório local e perde no máximo 4 p.p.'
     },
     inaccuracy: {
       key: 'inaccuracy', label: 'Imprecisão', symbol: '?!', color: '#f7c631', bg: 'rgba(247,198,49,0.16)',
@@ -1367,7 +2755,7 @@ class Chess {
         'Evite empurrar peões na frente do seu rei sem necessidade concreta.',
         'Três imprecisões seguidas geralmente equivalem a um Erro decisivo.'
       ],
-      math: 'Critério Matemático: 8.0% < ΔW ≤ 15.0% de queda na probabilidade esperada de vitória.'
+      math: 'Perda acima de 8 e até 15 p.p. de resultado esperado.'
     },
     mistake: {
       key: 'mistake', label: 'Erro', symbol: '?', color: '#e68a2e', bg: 'rgba(230,138,46,0.18)',
@@ -1377,7 +2765,7 @@ class Chess {
         'Identifique peças desprotegidas ("soltas") no tabuleiro — elas são o alvo principal de golpes duplos.',
         'Use o botão "Treinar Lance" no tabuleiro para tentar encontrar a alternativa correta antes de olhar a resposta.'
       ],
-      math: 'Critério Matemático: 15.0% < ΔW ≤ 25.0% de queda na probabilidade de vitória.'
+      math: 'Perda acima de 15 e até 25 p.p., salvo oportunidade perdida.'
     },
     blunder: {
       key: 'blunder', label: 'Erro Grave', symbol: '??', color: '#ca3431', bg: 'rgba(202,52,49,0.2)',
@@ -1387,7 +2775,7 @@ class Chess {
         'Atenção redobrada em apuros de tempo: simplifique a posição em vez de entrar em complicações não calculadas.',
         'Estude o motivo tático desse erro (garfo, cravada, raio-x, mate na oitava) para nunca repeti-lo.'
       ],
-      math: 'Critério Matemático: ΔW > 25.0% de queda abrupta na probabilidade de vitória ou permissão de mate forçado.'
+      math: 'Perda acima de 25 p.p., salvo oportunidade perdida.'
     },
     miss: {
       key: 'miss', label: 'Vitória Perdida', symbol: '×', color: '#ff6b6b', bg: 'rgba(255,107,107,0.18)',
@@ -1397,7 +2785,7 @@ class Chess {
         'Calcule todos os xeques disponíveis — muitos mates e vitórias rápidas começam com um xeque aparentemente improvável.',
         'Clique em "Mostrar no tabuleiro" para gravar o padrão tático na memória visual.'
       ],
-      math: 'Critério Matemático: Posição tinha vitória clara (W ≥ 85% ou Mate) e caiu drasticamente (ΔW > 18%) sem ficar necessariamente perdida.'
+      math: 'Resultado esperado inicial ≥ 85%, queda acima de 18 p.p. e resultado entre 35% e 65% após o lance.'
     }
   };
   const CATEGORY_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder', 'miss'];
@@ -1455,524 +2843,128 @@ class Chess {
   // =========================================================================
   // 5. HYBRID NEURAL ENGINE (Native Bundled Stockfish 19 NNUE + CDN + Cloud + PeSTO QSearch)
   // =========================================================================
+  // All scores and WDL triplets exposed to the UI use White's perspective.
+  const ENGINE_NAME = 'Stockfish 19 · NNUE completa';
+  const FULL_BUILD = 'stockfish-19-single';
+  const FULL_NET = 'nn-1a298aa575a0.nnue';
+  const CDN = 'https://unpkg.com/stockfish@19.0.1/bin/';
+
+  function uciMove(m) { return m.from + m.to + (m.promotion || ''); }
+
+  function expectedWhite(line) {
+    if (!line?.wdl) return null;
+    const [wins, draws] = line.wdl;
+    return (wins + draws / 2) / 10;
+  }
+
+  function parseVariation(line, whiteToMove) {
+    if (/\b(?:upperbound|lowerbound)\b/.test(line)) return null;
+    const score = line.match(/\bscore (cp|mate) (-?\d+)/);
+    const wdl = line.match(/\bwdl (\d+) (\d+) (\d+)/);
+    const pv = line.match(/\bpv ((?:[a-h][1-8][a-h][1-8][qrbn]?\b\s*)+)$/);
+    const depth = Number(line.match(/\bdepth (\d+)/)?.[1]);
+    if (!depth || !score || !pv || !wdl) return null;
+    const distribution = wdl.slice(1).map(Number);
+    if (distribution.reduce((a, b) => a + b, 0) !== 1000) return null;
+    const value = Number(score[2]) * (whiteToMove ? 1 : -1);
+    const mate = score[1] === 'mate' ? value : null;
+    return {
+      multipv: Number(line.match(/\bmultipv (\d+)/)?.[1] || 1), depth,
+      cp: mate === null ? value : null, mate,
+      wdl: whiteToMove ? distribution : distribution.reverse(),
+      moves: pv[1].trim().split(/\s+/).slice(0, 16)
+    };
+  }
+
   const Engine = {
-    mode: 'init', // 'sf19', 'sf10', 'local'
-    worker: null,
-    ready: false,
-    pendingResolve: null,
-    readyResolve: null,
-    currentMultiPv: {},
-    targetDepth: 14,
-    searching: false,
-
+    worker: null, starting: null, pending: null,
     async init() {
+      if (this.worker) return;
+      if (!this.starting) this.starting = this.open().finally(() => { this.starting = null; });
+      return this.starting;
+    },
+    async open() {
       const badge = document.getElementById('engineStatusBadge');
-
-      // Priority 1: Local bundled Stockfish 19 NNUE inside Android APK assets (instant, offline, same-origin!)
-      if (await this._tryLoadDirectWorker('./stockfish-19-lite-single.js')) {
-        this.mode = 'sf19';
-        this.ready = true;
-        badge.textContent = 'Stockfish 19 NNUE Local';
-        badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
-        return;
-      }
-
-      // Priority 2: CDN Stockfish 19 NNUE / Stockfish 18 NNUE / Stockfish 10 JS
-      const cdnCandidates = [
-        {
-          label: 'Stockfish 19 NNUE',
-          mode: 'sf19',
-          js: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.js',
-          wasm: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.wasm'
-        },
-        {
-          label: 'Stockfish 10 JS',
-          mode: 'sf10',
-          js: 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js',
-          wasm: null
-        }
-      ];
-
-      for (const c of cdnCandidates) {
-        if (await this._tryLoadBlobWorker(c.js, c.wasm)) {
-          this.mode = c.mode;
-          this.ready = true;
-          badge.textContent = c.label;
-          badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
-          return;
-        }
-      }
-
-      // Priority 3: Local PeSTO + Quiescence Alpha-Beta fallback
-      this.mode = 'local';
-      this.ready = true;
-      badge.textContent = 'Motor PeSTO + Cloud';
-      badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/35';
-    },
-
-    _tryLoadDirectWorker(scriptPath) {
-      return new Promise((resolve) => {
-        let settled = false;
-        const timer = setTimeout(() => { if (!settled) { settled = true; resolve(false); } }, 3500);
+      badge.textContent = 'Carregando rede neural completa…';
+      const sources = ['local', 'web'];
+      for (const source of sources) {
+        let blobUrl, worker;
         try {
-          const worker = new Worker(scriptPath);
-          this._attachInitListeners(worker, () => {
-            if (!settled) { settled = true; clearTimeout(timer); resolve(true); }
-          }, () => {
-            if (!settled) { settled = true; clearTimeout(timer); try { worker.terminate(); } catch (_) {} resolve(false); }
+          if (source === 'web') {
+            const bootstrap = 'importScripts(' + JSON.stringify(CDN + FULL_BUILD + '.js') + ')';
+            blobUrl = URL.createObjectURL(new Blob([bootstrap], {type: 'application/javascript'}));
+          }
+          worker = new Worker(blobUrl ? blobUrl + '#' + encodeURIComponent(CDN + FULL_BUILD + '.wasm') : './' + FULL_BUILD + '.js');
+          await new Promise((resolve, reject) => {
+            let identity = false, network = false, wdlOption = false;
+            const timer = setTimeout(() => done(new Error('Tempo de inicialização esgotado.')), source === 'web' ? 240000 : 60000);
+            const done = err => { clearTimeout(timer); err ? reject(err) : resolve(); };
+            worker.onerror = () => done(new Error('Falha ao carregar o motor.'));
+            worker.onmessage = ({data}) => {
+              if (typeof data !== 'string') return;
+              if (/^id name Stockfish 19\b/.test(data)) identity = true;
+              if (data.startsWith('option name EvalFile type string default ' + FULL_NET)) network = true;
+              if (data.startsWith('option name UCI_ShowWDL ')) wdlOption = true;
+              if (data === 'uciok') {
+                if (!identity || !network || !wdlOption) return done(new Error('Versão ou rede incompatível.'));
+                for (const option of ['Hash value 64', 'MultiPV value 3', 'UCI_ShowWDL value true']) {
+                  worker.postMessage('setoption name ' + option);
+                }
+                worker.postMessage('isready');
+              }
+              if (data === 'readyok' && identity && network && wdlOption) done();
+            };
+            worker.postMessage('uci');
           });
-        } catch (_) {
-          if (!settled) { settled = true; clearTimeout(timer); resolve(false); }
-        }
-      });
-    },
-
-    _tryLoadBlobWorker(jsUrl, wasmUrl) {
-      return new Promise((resolve) => {
-        let settled = false;
-        const timer = setTimeout(() => { if (!settled) { settled = true; resolve(false); } }, 8500);
-        try {
-          const workerCode = wasmUrl
-            ? `self.Module = { locateFile: function(p) { return p.endsWith('.wasm') ? '${wasmUrl}' : p; } }; importScripts('${jsUrl}');`
-            : `importScripts('${jsUrl}');`;
-          const blob = new Blob([workerCode], { type: 'application/javascript' });
-          const worker = new Worker(URL.createObjectURL(blob));
-          this._attachInitListeners(worker, () => {
-            if (!settled) { settled = true; clearTimeout(timer); resolve(true); }
-          }, () => {
-            if (!settled) { settled = true; clearTimeout(timer); try { worker.terminate(); } catch (_) {} resolve(false); }
-          });
-        } catch (_) {
-          if (!settled) { settled = true; clearTimeout(timer); resolve(false); }
-        }
-      });
-    },
-
-    _attachInitListeners(worker, onSuccess, onFail) {
-      worker.onerror = () => onFail();
-      worker.onmessage = (e) => {
-        const line = typeof e.data === 'string' ? e.data : '';
-        if (line.includes('uciok')) {
           this.worker = worker;
-          worker.onmessage = (ev) => this._handleWorkerMessage(ev.data);
-          worker.postMessage('setoption name MultiPV value 3');
-          worker.postMessage('isready');
-          onSuccess();
+          worker.onmessage = ({data}) => this.pending?.onLine(data);
+          worker.onerror = () => this.reset('O motor foi interrompido. Toque em Analisar para retomar.');
+          badge.textContent = ENGINE_NAME + (source === 'local' ? ' · local' : ' · web');
+          return;
+        } catch (_) {
+          worker?.terminate();
+        } finally {
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
         }
-      };
-      worker.postMessage('uci');
-    },
-
-    _handleWorkerMessage(line) {
-      if (typeof line !== 'string') return;
-      if (line === 'readyok') {
-        if (this.readyResolve) {
-          const cb = this.readyResolve;
-          this.readyResolve = null;
-          cb();
-        }
-        return;
       }
-      if (!this.searching) return;
-
-      if (line.startsWith('info ') && line.includes(' pv ') && line.includes(' score ') && !line.includes('lowerbound') && !line.includes('upperbound')) {
-        const pvMatch = line.match(/multipv (\d+)/);
-        const pvIdx = pvMatch ? parseInt(pvMatch[1], 10) : 1;
-        const depthMatch = line.match(/depth (\d+)/);
-        const depth = depthMatch ? parseInt(depthMatch[1], 10) : 0;
-        const cpMatch = line.match(/score cp (-?\d+)/);
-        const mateMatch = line.match(/score mate (-?\d+)/);
-        const pvMovesMatch = line.match(/ pv (.+)$/);
-
-        if (pvMovesMatch) {
-          let cp = 0;
-          let mate = null;
-          if (mateMatch) {
-            mate = parseInt(mateMatch[1], 10);
-            cp = mate > 0 ? 10000 - mate * 10 : -10000 - mate * 10;
-          } else if (cpMatch) {
-            cp = parseInt(cpMatch[1], 10);
+      badge.textContent = 'Motor indisponível · toque em Analisar para tentar novamente';
+      throw new Error('Não foi possível carregar a rede completa do Stockfish 19.');
+    },
+    reset(message) {
+      this.worker?.terminate();
+      this.worker = null;
+      const active = this.pending;
+      this.pending = null;
+      active?.reject(new Error(message));
+      document.getElementById('engineStatusBadge').textContent = 'Motor em pausa';
+    },
+    search(command, fen, depth, count, onlyMove, progress) {
+      if (!this.worker || this.pending) throw new Error('Motor indisponível para esta posição.');
+      return new Promise((resolve, reject) => {
+        const rows = new Map();
+        let lastDepth = 0;
+        this.pending = {reject, onLine: line => {
+          if (typeof line !== 'string') return;
+          if (line.startsWith('info ')) {
+            const pv = parseVariation(line, fen.split(' ')[1] === 'w');
+            if (!pv) return;
+            if (pv.depth === depth) rows.set(pv.multipv, pv);
+            if (pv.depth > lastDepth) { lastDepth = pv.depth; progress?.(pv.depth); }
+          } else if (line.startsWith('bestmove ')) {
+            this.pending = null;
+            const pvs = Array.from(rows.values()).sort((a,b) => a.multipv - b.multipv);
+            if (pvs.length !== count || pvs[0]?.moves[0] !== line.split(/\s+/)[1]) {
+              return reject(new Error('O motor não confirmou todas as variantes na profundidade escolhida.'));
+            }
+            resolve(pvs);
           }
-          const nodesMatch = line.match(/nodes (\d+)/);
-          this.currentMultiPv[pvIdx] = {
-            multipv: pvIdx,
-            depth,
-            nodes: nodesMatch ? parseInt(nodesMatch[1], 10) : 0,
-            cp,
-            mate,
-            moves: pvMovesMatch[1].trim().split(/\s+/).slice(0, 8)
-          };
-        }
-      } else if (line.startsWith('bestmove ')) {
-        this.searching = false;
-        if (this.pendingResolve) {
-          const cb = this.pendingResolve;
-          this.pendingResolve = null;
-          const lines = Object.values(this.currentMultiPv).sort((a, b) => a.multipv - b.multipv);
-          cb(lines);
-        }
-      }
-    },
-
-    _waitReady() {
-      return new Promise((resolve) => {
-        if (!this.worker) return resolve();
-        const t = setTimeout(() => { this.readyResolve = null; resolve(); }, 1500);
-        this.readyResolve = () => { clearTimeout(t); resolve(); };
-        this.worker.postMessage('isready');
+        }};
+        this.worker.postMessage(command);
+        this.worker.postMessage('go depth ' + depth + (onlyMove ? ' searchmoves ' + onlyMove : ''));
       });
-    },
-
-    posCache: new Map(),
-
-    async evaluatePosition(fen, depth = 12, useCloudFirst = true) {
-      const cacheKey = `${fen.split(' ').slice(0, 4).join(' ')}|d${depth}`;
-      if (this.posCache.has(cacheKey)) return this.posCache.get(cacheKey);
-
-      // Exact terminal check (checkmate / stalemate) BEFORE engine call so mate is NEVER missed
-      try {
-        const termCheck = new Chess(fen);
-        if (termCheck.in_checkmate()) {
-          const mate = termCheck.turn() === 'w' ? -1 : 1;
-          return { cp: mate * 10000, mate, depth: 99, pvs: [], source: 'Mate' };
-        }
-        if (termCheck.in_draw() || termCheck.in_stalemate()) {
-          return { cp: 0, mate: null, depth: 99, pvs: [], source: 'Empate' };
-        }
-      } catch (_) {}
-
-      const turn = fen.split(' ')[1] || 'w';
-      const sign = turn === 'w' ? 1 : -1;
-
-      // 0. Syzygy Tablebase exact lookup when <= 7 pieces on board (Section 13.3)
-      const pieceCount = (fen.split(' ')[0].match(/[pnbrqkPNBRQK]/g) || []).length;
-      if (pieceCount <= 7) {
-        try {
-          const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 1100);
-          const tbRes = await fetch(`https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`, { signal: ctrl.signal });
-          clearTimeout(t);
-          if (tbRes.ok) {
-            const tb = await tbRes.json();
-            if (tb && tb.category) {
-              const cat = tb.category;
-              let cp = 0, mate = null;
-              if (cat === 'win' || cat === 'maybe-win') {
-                cp = 9500 * sign;
-                if (tb.dtm) mate = Math.ceil(Math.abs(tb.dtm) / 2) * sign;
-              } else if (cat === 'loss' || cat === 'maybe-loss') {
-                cp = -9500 * sign;
-                if (tb.dtm) mate = -Math.ceil(Math.abs(tb.dtm) / 2) * sign;
-              }
-              const bestUci = tb.moves && tb.moves[0] ? tb.moves[0].uci : null;
-              const tbResult = {
-                cp, mate, depth: 99, nodes: 0,
-                pvs: bestUci ? [{ multipv: 1, depth: 99, cp, mate, moves: [bestUci], source: 'Syzygy 7-peças' }] : [],
-                source: `Syzygy (${cat.toUpperCase()}${tb.dtz != null ? ' DTZ ' + tb.dtz : ''})`
-              };
-              this.posCache.set(cacheKey, tbResult);
-              return tbResult;
-            }
-          }
-        } catch (_) {}
-      }
-
-      // 1. Fast Lichess Cloud Eval lookup (always returns White-perspective cp)
-      if (useCloudFirst) {
-        try {
-          const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 900);
-          const res = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=3`, { signal: ctrl.signal });
-          clearTimeout(t);
-          if (res.ok) {
-            const data = await res.json();
-            if (data && Array.isArray(data.pvs) && data.pvs.length > 0) {
-              const pvs = data.pvs.map((pv, i) => ({
-                multipv: i + 1,
-                depth: data.depth || 32,
-                cp: pv.mate != null ? (pv.mate > 0 ? 10000 - pv.mate * 10 : -10000 - pv.mate * 10) : (pv.cp || 0),
-                mate: pv.mate != null ? pv.mate : null,
-                moves: (pv.moves || '').split(/\s+/).slice(0, 8),
-                source: 'Cloud NNUE'
-              }));
-              return { cp: pvs[0].cp, mate: pvs[0].mate, depth: pvs[0].depth, pvs, source: 'Cloud NNUE' };
-            }
-          }
-        } catch (_) {}
-      }
-
-      // 2. Synchronized UCI Stockfish Worker (stop -> isready -> readyok -> position -> go)
-      if ((this.mode === 'sf19' || this.mode === 'sf10') && this.worker) {
-        try {
-          this.searching = false;
-          this.worker.postMessage('stop');
-          await this._waitReady();
-
-          const rawLines = await new Promise((resolve) => {
-            this.currentMultiPv = {};
-            this.searching = true;
-            const timeout = setTimeout(() => {
-              if (this.pendingResolve) {
-                this.searching = false;
-                const cb = this.pendingResolve;
-                this.pendingResolve = null;
-                this.worker.postMessage('stop');
-                cb(Object.values(this.currentMultiPv).sort((a, b) => a.multipv - b.multipv));
-              }
-            }, 3000);
-            this.pendingResolve = (val) => { clearTimeout(timeout); resolve(val); };
-
-            this.worker.postMessage(`position fen ${fen}`);
-            this.worker.postMessage(`go depth ${depth}`);
-          });
-
-          if (rawLines && rawLines.length > 0) {
-            const srcLabel = this.mode === 'sf19' ? 'SF19 NNUE' : 'Stockfish JS';
-            const pvs = rawLines.map(l => ({
-              multipv: l.multipv,
-              depth: l.depth,
-              cp: l.cp * sign,
-              mate: l.mate != null ? l.mate * sign : null,
-              moves: l.moves,
-              source: srcLabel
-            }));
-            return { cp: pvs[0].cp, mate: pvs[0].mate, depth: pvs[0].depth, pvs, source: srcLabel };
-          }
-        } catch (_) {}
-      }
-
-      // 3. Local PeSTO Tapered Evaluation + Quiescence Alpha-Beta Search Fallback
-      const localRes = LocalEngine.analyze(fen, 3);
-      this.posCache.set(cacheKey, localRes);
-      return localRes;
     }
   };
 
-  // =========================================================================
-  // 6. BUILT-IN PeSTO TAPERED ALPHA-BETA + QUIESCENCE ENGINE
-  // =========================================================================
-  const LocalEngine = (() => {
-    const VAL = { p: 100, n: 320, b: 335, r: 500, q: 920, k: 20000 };
-    const PST_P = [
-      0,  0,  0,  0,  0,  0,  0,  0,
-     50, 50, 50, 50, 50, 50, 50, 50,
-     10, 10, 20, 30, 30, 20, 10, 10,
-      5,  5, 10, 27, 27, 10,  5,  5,
-      0,  0,  0, 24, 24,  0,  0,  0,
-      5, -5,-10,  0,  0,-10, -5,  5,
-      5, 10, 10,-22,-22, 10, 10,  5,
-      0,  0,  0,  0,  0,  0,  0,  0
-    ];
-    const PST_N = [
-    -50,-40,-30,-30,-30,-30,-40,-50,
-    -40,-20,  0,  5,  5,  0,-20,-40,
-    -30,  5, 12, 16, 16, 12,  5,-30,
-    -30,  5, 16, 22, 22, 16,  5,-30,
-    -30,  5, 16, 22, 22, 16,  5,-30,
-    -30,  5, 12, 16, 16, 12,  5,-30,
-    -40,-20,  0,  5,  5,  0,-20,-40,
-    -50,-40,-30,-30,-30,-30,-40,-50
-    ];
-    const PST_B = [
-    -20,-10,-10,-10,-10,-10,-10,-20,
-    -10,  5,  0,  0,  0,  0,  5,-10,
-    -10, 10, 10, 12, 12, 10, 10,-10,
-    -10,  5, 12, 15, 15, 12,  5,-10,
-    -10,  5, 12, 15, 15, 12,  5,-10,
-    -10, 10, 10, 12, 12, 10, 10,-10,
-    -10,  5,  0,  0,  0,  0,  5,-10,
-    -20,-10,-10,-10,-10,-10,-10,-20
-    ];
-    const PST_R = [
-      0,  0,  0,  5,  5,  0,  0,  0,
-      8, 12, 12, 12, 12, 12, 12,  8,
-     -5,  0,  0,  0,  0,  0,  0, -5,
-     -5,  0,  0,  0,  0,  0,  0, -5,
-     -5,  0,  0,  0,  0,  0,  0, -5,
-     -5,  0,  0,  0,  0,  0,  0, -5,
-     -5,  0,  0,  0,  0,  0,  0, -5,
-      0,  0,  5, 10, 10,  5,  0,  0
-    ];
-    const PST_Q = [
-    -20,-10,-10, -5, -5,-10,-10,-20,
-    -10,  0,  5,  0,  0,  0,  0,-10,
-    -10,  5,  5,  5,  5,  5,  0,-10,
-     -5,  0,  5,  5,  5,  5,  0, -5,
-      0,  0,  5,  5,  5,  5,  0, -5,
-    -10,  0,  5,  5,  5,  5,  0,-10,
-    -10,  0,  0,  0,  0,  0,  0,-10,
-    -20,-10,-10, -5, -5,-10,-10,-20
-    ];
-    const PST_K = [
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -30,-40,-40,-50,-50,-40,-40,-30,
-    -20,-30,-30,-40,-40,-30,-30,-20,
-    -10,-20,-20,-20,-20,-20,-20,-10,
-     20, 20,  0,  0,  0,  0, 20, 20,
-     20, 30, 10,  0,  0, 10, 30, 20
-    ];
-    const PSTS = { p: PST_P, n: PST_N, b: PST_B, r: PST_R, q: PST_Q, k: PST_K };
-
-    function evalStatic(chess) {
-      if (chess.in_checkmate()) return chess.turn() === 'w' ? -9990 : 9990;
-      if (chess.in_draw() || chess.in_stalemate()) return 0;
-
-      const board = chess.board();
-      let score = 0;
-      let wBishops = 0, bBishops = 0;
-
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const sq = board[r][c];
-          if (!sq) continue;
-          const idx = sq.color === 'w' ? (r * 8 + c) : ((7 - r) * 8 + c);
-          const v = VAL[sq.type] + PSTS[sq.type][idx];
-          if (sq.color === 'w') {
-            score += v;
-            if (sq.type === 'b') wBishops++;
-          } else {
-            score -= v;
-            if (sq.type === 'b') bBishops++;
-          }
-        }
-      }
-      if (wBishops >= 2) score += 30;
-      if (bBishops >= 2) score -= 30;
-      return score;
-    }
-
-    function orderMoves(moves) {
-      return moves.sort((a, b) => {
-        const sa = (a.captured ? VAL[a.captured] * 10 - VAL[a.piece] : 0) + (a.promotion ? 800 : 0);
-        const sb = (b.captured ? VAL[b.captured] * 10 - VAL[b.piece] : 0) + (b.promotion ? 800 : 0);
-        return sb - sa;
-      });
-    }
-
-    function quiesce(chess, alpha, beta, maximizing, qDepth) {
-      const standPat = evalStatic(chess);
-      if (qDepth === 0 || chess.game_over()) return standPat;
-      if (maximizing) {
-        if (standPat >= beta) return beta;
-        if (standPat > alpha) alpha = standPat;
-        const caps = orderMoves(chess._legalMovesInternal().filter(m => m.captured || m.promotion));
-        for (const m of caps) {
-          const snap = chess._applyRaw(m);
-          const val = quiesce(chess, alpha, beta, false, qDepth - 1);
-          chess._undoRaw(snap);
-          if (val >= beta) return beta;
-          if (val > alpha) alpha = val;
-        }
-        return alpha;
-      } else {
-        if (standPat <= alpha) return alpha;
-        if (standPat < beta) beta = standPat;
-        const caps = orderMoves(chess._legalMovesInternal().filter(m => m.captured || m.promotion));
-        for (const m of caps) {
-          const snap = chess._applyRaw(m);
-          const val = quiesce(chess, alpha, beta, true, qDepth - 1);
-          chess._undoRaw(snap);
-          if (val <= alpha) return alpha;
-          if (val < beta) beta = val;
-        }
-        return beta;
-      }
-    }
-
-    function alphabeta(chess, depth, alpha, beta, maximizing) {
-      if (chess.game_over()) return evalStatic(chess);
-      if (depth === 0) return quiesce(chess, alpha, beta, maximizing, 3);
-      const moves = orderMoves(chess._legalMovesInternal());
-      if (maximizing) {
-        let best = -Infinity;
-        for (const m of moves) {
-          const snap = chess._applyRaw(m);
-          const val = alphabeta(chess, depth - 1, alpha, beta, false);
-          chess._undoRaw(snap);
-          if (val > best) best = val;
-          if (best > alpha) alpha = best;
-          if (beta <= alpha) break;
-        }
-        return best;
-      } else {
-        let best = Infinity;
-        for (const m of moves) {
-          const snap = chess._applyRaw(m);
-          const val = alphabeta(chess, depth - 1, alpha, beta, true);
-          chess._undoRaw(snap);
-          if (val < best) best = val;
-          if (best < beta) beta = best;
-          if (beta <= alpha) break;
-        }
-        return best;
-      }
-    }
-
-    function analyze(fen, depth = 3) {
-      const chess = new Chess(fen);
-      if (chess.in_checkmate()) {
-        const mate = chess.turn() === 'w' ? -1 : 1;
-        return { cp: mate * 10000, mate, depth, pvs: [], source: 'PeSTO QSearch' };
-      }
-      const moves = orderMoves(chess._legalMovesInternal());
-      if (moves.length === 0) return { cp: 0, mate: null, depth, pvs: [], source: 'PeSTO QSearch' };
-
-      const maximizing = chess.turn() === 'w';
-      const scored = [];
-      const searchDepth = moves.length > 36 ? 2 : depth;
-
-      for (const m of moves) {
-        const snap = chess._applyRaw(m);
-        const val = alphabeta(chess, searchDepth - 1, -100000, 100000, !maximizing);
-        chess._undoRaw(snap);
-        const uci = m.from + m.to + (m.promotion || '');
-        scored.push({ uci, cp: val });
-      }
-      scored.sort((a, b) => maximizing ? b.cp - a.cp : a.cp - b.cp);
-
-      const top3 = scored.slice(0, 3).map((item, idx) => {
-        let mate = null;
-        if (Math.abs(item.cp) >= 9800) mate = item.cp > 0 ? 2 : -2;
-        return {
-          multipv: idx + 1,
-          depth: searchDepth,
-          cp: item.cp,
-          mate,
-          moves: [item.uci],
-          source: 'PeSTO QSearch'
-        };
-      });
-      return { cp: top3[0].cp, mate: top3[0].mate, depth: searchDepth, pvs: top3, source: 'PeSTO QSearch' };
-    }
-
-    return { analyze, evalStatic };
-  })();
-
-  // =========================================================================
-  // 7. MATHEMATICAL FORMULAS, WDL, TACTICAL & POSITIONAL INTELLIGENCE (SECTIONS 9–15)
-  // =========================================================================
-  // Section 10.1: WDL & Expected Points EP in [0, 1]
-  function evalToWDL(cp, mate = null) {
-    if (mate != null) {
-      return mate > 0 ? { win: 1, draw: 0, loss: 0, ep: 1 } : { win: 0, draw: 0, loss: 1, ep: 0 };
-    }
-    const clamped = Math.max(-2000, Math.min(2000, cp || 0));
-    const ep = 1 / (1 + Math.exp(-0.00368208 * clamped));
-    // Calibrated draw probability peaking around 0 cp and tapering smoothly
-    const draw = Math.max(0.02, 0.42 * Math.exp(-((clamped / 240) ** 2)));
-    const win = Math.max(0, Math.min(1, ep - draw / 2));
-    const loss = Math.max(0, Math.min(1, 1 - win - draw));
-    return { win, draw, loss, ep };
-  }
-
-  function cpToWinPct(cp) {
-    return evalToWDL(cp).ep * 100;
-  }
-
-  // Section 10.1 Exact Calibrated Formula: A_i = 100 * exp(-lambda * deltaEP), lambda = 5.0
-  // Matches: dEP=0.02 -> 90.5%, dEP=0.05 -> 77.9%, dEP=0.10 -> 60.7%, dEP=0.20 -> 36.8%
   const ACCURACY_LAMBDA = 5.0;
   function moveAccuracyFromDeltaW(deltaWPct) {
     const deltaEP = Math.max(0, deltaWPct / 100);
@@ -1986,24 +2978,24 @@ class Chess {
     const pvs = prevPos.pvs || [];
     let entropy = 0;
     if (pvs.length >= 2) {
-      const weights = pvs.map(pv => Math.exp(-Math.abs((pvs[0].cp - pv.cp)) / 120));
+      const weights = pvs.map(pv => Math.exp(-Math.abs(expectedWhite(pvs[0]) - expectedWhite(pv)) / 10));
       const sumW = weights.reduce((a, b) => a + b, 0) || 1;
       for (const w of weights) {
         const p = w / sumW;
         if (p > 1e-6) entropy -= p * Math.log2(p);
       }
     }
-    const sharpness = (pvs.length >= 2) ? Math.abs(pvs[0].cp - pvs[1].cp) : 0;
+    const sharpness = (pvs.length >= 2) ? Math.abs(expectedWhite(pvs[0]) - expectedWhite(pvs[1])) : 0;
     // Estimate human finding probability P(m|s) from tactical sharpness, recaptures, checks, and legal branching
     let prob = 0.55;
     if (moveObj.captured && !moveObj.isSacrifice) prob += 0.22; // obvious recapture is easier
     if (moveObj.san.includes('+')) prob += 0.08;
-    if (sharpness >= 180) prob -= 0.28; // unique tactical shot is harder
+    if (sharpness >= 12) prob -= 0.28; // unique tactical shot is harder
     if (moveObj.isSacrifice) prob -= 0.30; // quiet/tactical sacrifice is much harder for humans
     prob -= Math.min(0.18, (legalCount - 20) * 0.005);
     prob = Math.max(0.01, Math.min(0.95, prob));
     const difficulty = -Math.log(prob); // D(m) = -ln P(m|s)
-    const importance = Math.min(1, 0.25 + (sharpness / 300) * 0.55 + (entropy > 0.8 ? 0.2 : 0));
+    const importance = Math.min(1, 0.25 + (sharpness / 25) * 0.55 + (entropy > 0.8 ? 0.2 : 0));
     return { difficulty, prob, entropy, importance };
   }
 
@@ -2028,7 +3020,8 @@ class Chess {
     }
     // Exclude forced single-legal-move plies from inflating accuracy (Section 21)
     const nonForced = allPlayer.filter(m => !m.isForcedOnlyMove);
-    const active = nonForced.length > 0 ? nonForced : allPlayer;
+    const active = nonForced;
+    if (!active.length) return { accuracy: null, acpl: null, harmonic: null, nonForcedCount: 0, profile: {} };
 
     let weightedSum = 0, weightTotal = 0, harmDenom = 0, cplSum = 0;
     for (const m of active) {
@@ -2036,49 +3029,28 @@ class Chess {
       weightedSum += m.accuracy * w;
       weightTotal += w;
       harmDenom += w / Math.max(8, m.accuracy);
-      cplSum += Math.min(500, Math.max(0, m.cpl));
+      if (Number.isFinite(m.cpl)) cplSum += m.cpl;
     }
 
     const weightedMean = weightTotal > 0 ? weightedSum / weightTotal : 0;
     const harmonicMean = harmDenom > 0 ? weightTotal / harmDenom : 0;
     const accuracy = Math.max(0, Math.min(100, 0.70 * weightedMean + 0.30 * harmonicMean));
-    const acpl = cplSum / active.length;
+    const countCp = active.filter(m => Number.isFinite(m.cpl)).length;
+    const acpl = countCp ? cplSum / countCp : null;
 
     const avgOf = (arr) => arr.length ? Math.round(arr.reduce((s, m) => s + m.accuracy, 0) / arr.length) : null;
     const profile = {
       opening: avgOf(active.filter(m => m.phase === 'opening')),
       middlegame: avgOf(active.filter(m => m.phase === 'middlegame')),
       endgame: avgOf(active.filter(m => m.phase === 'endgame')),
-      tactics: avgOf(active.filter(m => m.sharpness >= 100 || (m.motifs && m.motifs.length > 0))),
-      positional: avgOf(active.filter(m => m.sharpness < 100 && (!m.motifs || m.motifs.length === 0))),
+      tactics: avgOf(active.filter(m => m.sharpness >= 12 || (m.motifs && m.motifs.length > 0))),
+      positional: avgOf(active.filter(m => m.sharpness < 12 && (!m.motifs || m.motifs.length === 0))),
       defense: avgOf(active.filter(m => m.epBefore < 0.42)),
       conversion: avgOf(active.filter(m => m.epBefore > 0.62)),
       critical: avgOf(active.filter(m => (m.importance || 0) >= 0.55))
     };
 
-    // Section 12: Multi-factor statistical ELO estimation + confidence interval (NOT 3000 * accuracy!)
-    const blunders = active.filter(m => m.category === 'blunder' || m.category === 'miss').length;
-    const mistakes = active.filter(m => m.category === 'mistake').length;
-    const critScore = profile.critical != null ? profile.critical : accuracy;
-    const oppEloRaw = parseInt(color === 'w' ? state.meta.blackElo : state.meta.whiteElo, 10);
-    const hasOppElo = !isNaN(oppEloRaw) && oppEloRaw >= 300 && oppEloRaw <= 3200;
-
-    let est = 450 + accuracy * 17.5 + (critScore - 50) * 4.5 - acpl * 3.1 - blunders * 85 - mistakes * 35;
-    if (hasOppElo) est = 0.72 * est + 0.28 * oppEloRaw;
-    const estElo = Math.round(Math.max(350, Math.min(3050, est)));
-    // Single-game uncertainty narrows with more non-forced decisions
-    const halfSpread = Math.round(Math.max(130, 260 - active.length * 3.5));
-
-    return {
-      accuracy,
-      harmonic: harmonicMean,
-      acpl,
-      estElo,
-      eloLow: Math.max(200, estElo - halfSpread),
-      eloHigh: Math.min(3200, estElo + halfSpread),
-      nonForcedCount: active.length,
-      profile
-    };
+    return {accuracy, harmonic: harmonicMean, acpl, nonForcedCount: active.length, profile};
   }
 
   // Section 9.1: Deterministic Tactical Motif Detector (Zero Hallucinations!)
@@ -2162,7 +3134,8 @@ class Chess {
 
     // 4. Xeque Duplo / Ataque Descoberto
     if (chessAfter.in_check(them)) {
-      const kp = chessAfter._kingPos(them);
+      const kingRow = board.findIndex(row => row.some(p => p?.type === 'k' && p.color === them));
+      const kp = kingRow < 0 ? null : [kingRow, board[kingRow].findIndex(p => p?.type === 'k' && p.color === them)];
       if (kp) {
         let checkers = 0;
         let movedGivesCheck = false;
@@ -2186,7 +3159,7 @@ class Chess {
     // 5. Sacrifício & Eliminação do Defensor
     if (moveObj.isSacrifice) motifs.push('Sacrifício');
     if (moveObj.captured && VAL[moveObj.captured] >= 3 && moveObj.san.includes('+')) {
-      motifs.push('Eliminação do defensor');
+      motifs.push('Captura de peça com xeque');
     }
 
     return motifs;
@@ -2375,7 +3348,7 @@ class Chess {
     try {
       const c = new Chess(fen);
       const sans = [];
-      for (const u of (uciMoves || []).slice(0, 6)) {
+      for (const u of (uciMoves || []).slice(0, 12)) {
         const m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined });
         if (!m) break;
         sans.push(m.san);
@@ -2389,7 +3362,7 @@ class Chess {
     let match = { eco: 'A00', name: 'Posição Padrão' };
     let bestLen = 0;
     for (const entry of OPENING_BOOK) {
-      if (joined.startsWith(entry.moves) && entry.moves.length > bestLen) {
+      if ((joined === entry.moves || joined.startsWith(entry.moves + ' ')) && entry.moves.length > bestLen) {
         bestLen = entry.moves.length;
         match = { eco: entry.eco, name: entry.name };
       }
@@ -2399,60 +3372,16 @@ class Chess {
 
   // Section 14.2: Multi-level Verified Pedagogical Explanation (Iniciante / Intermediário / Avançado)
   function generateContextualExplanation(moveObj, prevEval, currEval, level = 'intermediario') {
-    const side = moveObj.color === 'w' ? 'Brancas' : 'Pretas';
-    const bestSan = moveObj.bestMoveUci ? uciToSan(moveObj.fenBefore, moveObj.bestMoveUci) : null;
-    const motifsStr = (moveObj.motifs && moveObj.motifs.length > 0) ? ` Padrões verificados: ${moveObj.motifs.join(', ')}.` : '';
-    const missType = moveObj.missSubtype ? ` (${moveObj.missSubtype})` : '';
-    const diffStr = moveObj.difficulty != null ? ` Dificuldade humana D(m)=${moveObj.difficulty.toFixed(2)}.` : '';
-
-    if (moveObj.isForcedOnlyMove) {
-      return `${moveObj.san} era o único lance legal disponível na posição (lance forçado — não altera a precisão ponderada).`;
-    }
-
     if (level === 'iniciante') {
-      if (moveObj.category === 'brilliant') return `Jogada incrível! Você sacrificou material com ${moveObj.san} para criar uma ameaça muito forte.${motifsStr}`;
-      if (moveObj.category === 'great') return `Ótimo achado! ${moveObj.san} era praticamente a única jogada boa para manter sua posição forte.`;
-      if (moveObj.category === 'book') return `${moveObj.san} segue os princípios clássicos da abertura (${state.opening.name}).`;
-      if (['best', 'excellent'].includes(moveObj.category)) return `Muito bem! ${moveObj.san} mantém suas peças ativas e seguras.${motifsStr}`;
-      if (moveObj.category === 'good') return `${moveObj.san} é um lance sólido, mas ${bestSan || 'outra opção'} ajudava ainda mais seu ataque.`;
-      if (moveObj.category === 'inaccuracy') return `Atenção: ${moveObj.san} deixou a posição um pouco mais fácil para o adversário. ${bestSan ? `Tente olhar ${bestSan}.` : ''}`;
-      if (moveObj.category === 'miss') return `Chance perdida${missType}! Você podia ter vencido mais rápido jogando ${bestSan || 'o lance do motor'}.`;
-      return `Cuidado! ${moveObj.san} entregou uma vantagem importante.${bestSan ? ` A melhor defesa/resposta era ${bestSan}.` : ''}`;
+      const best = uciToSan(moveObj.fenBefore, moveObj.bestMoveUci);
+      const reply = moveObj.playedLine?.moves?.[1];
+      return 'Você jogou ' + moveObj.san + '. O motor escolheu ' + best + '. ' +
+        (reply ? 'A resposta mais forte encontrada foi ' + uciToSan(moveObj.fenAfter, reply) + '.' : 'A linha termina neste lance.');
     }
-
-    if (level === 'avancado') {
-      const deltaTxt = moveObj.deltaPositional ? ` Δx: [${moveObj.deltaPositional}].` : '';
-      const evalChange = `ΔEP: -${moveObj.deltaW.toFixed(1)} p.p., CPL: ${moveObj.cpl} cp, Precisão: ${moveObj.accuracy.toFixed(1)}%.`;
-      const altTxt = bestSan && bestSan !== moveObj.san ? ` PV1 verificada: ${moveObj.bestLineSan || bestSan}.` : '';
-      return `[${side} • ${moveObj.san}${missType}] ${evalChange}${diffStr}${motifsStr}${deltaTxt}${altTxt}`;
-    }
-
-    // Intermediário (default)
-    if (moveObj.category === 'brilliant') {
-      return `Sacrifício brilhante com ${moveObj.san}! Alta dificuldade humana (${moveObj.difficulty.toFixed(2)}) com precisão objetiva de ${moveObj.accuracy.toFixed(0)}%.${motifsStr}`;
-    }
-    if (moveObj.category === 'great') {
-      return `${moveObj.san} é um Grande Lance: a diferença para a 2ª alternativa era de ${(moveObj.sharpness / 100).toFixed(1)} peões.${motifsStr}`;
-    }
-    if (moveObj.category === 'book') {
-      return `${moveObj.san} faz parte da teoria (${state.opening.eco} — ${state.opening.name}), validada pelo motor.`;
-    }
-    if (['best', 'excellent'].includes(moveObj.category)) {
-      return `${moveObj.san} mantém a linha ótima (precisão ${moveObj.accuracy.toFixed(0)}%).${motifsStr}`;
-    }
-    if (moveObj.category === 'good') {
-      return `${moveObj.san} é jogável (-${moveObj.deltaW.toFixed(1)} p.p. de expectativa), mas ${bestSan || 'a linha principal'} era mais enérgica.`;
-    }
-    if (moveObj.category === 'inaccuracy') {
-      return `Imprecisão (-${moveObj.deltaW.toFixed(1)} p.p., ${moveObj.cpl} cp). ${bestSan ? `O motor preferia ${bestSan}.` : ''}`;
-    }
-    if (moveObj.category === 'miss') {
-      return `Oportunidade perdida${missType}: ${bestSan || 'o melhor lance'} convertia vantagem decisiva (-${moveObj.deltaW.toFixed(1)} p.p.).`;
-    }
-    return `${moveObj.category === 'blunder' ? 'Erro grave' : 'Erro'} (-${moveObj.deltaW.toFixed(1)} p.p., ${moveObj.cpl} cp)! ${bestSan ? `A continuação correta era ${bestSan}.` : ''}${motifsStr}`;
+    const extra = level === 'avancado' && moveObj.deltaPositional ? ' Indicadores posicionais: ' + moveObj.deltaPositional + '.' : '';
+    return moveObj.explanation + extra;
   }
 
-  // =========================================================================
   // 8. APPLICATION STATE
   // =========================================================================
   const state = {
@@ -2470,7 +3399,7 @@ class Chess {
     isPlaying: false,
     playTimer: null,
     isAnalyzing: false,
-    cancelAnalysis: false,
+    result: "*",
     activeLessonCategory: 'brilliant',
     selectedLessonPly: null,
     evalChart: null,
@@ -2482,11 +3411,11 @@ class Chess {
   // =========================================================================
   function loadGameFromPgn(pgnText, customMeta = null, autoAnalyze = true) {
     stopPlayback();
-    state.cancelAnalysis = true;
     const chess = new Chess();
     const cleaned = (pgnText || '').trim();
     const ok = chess.load_pgn(cleaned, { sloppy: true });
-    if (!ok) return false;
+    if (!ok || !chess.history().length) return false;
+    stopReview();
 
     const header = chess.header();
     state.meta = {
@@ -2498,8 +3427,9 @@ class Chess {
     state.pgn = cleaned;
 
     const verboseHistory = chess.history({ verbose: true });
-    const replay = new Chess();
-    state.positions = [{ fen: replay.fen(), evalCp: 20, mate: null, pvs: [], depth: 0, source: '' }];
+    state.result = header.Result || '*';
+    const replay = new Chess(header.SetUp === '1' ? header.FEN : new Chess().fen());
+    state.positions = [{ fen: replay.fen(), evalCp: null, mate: null, pvs: [], depth: 0, source: '' }];
     state.moves = [];
 
     const sanList = [];
@@ -2508,10 +3438,11 @@ class Chess {
       replay.move(m);
       const fenAfter = replay.fen();
       sanList.push(m.san);
-      state.positions.push({ fen: fenAfter, evalCp: 20, mate: null, pvs: [], depth: 0, source: '' });
+      state.positions.push({ fen: fenAfter, evalCp: null, mate: null, pvs: [], depth: 0, source: '' });
       state.moves.push({
         ply: idx + 1,
-        moveNum: Math.floor(idx / 2) + 1,
+        moveNum: Number(fenBefore.split(' ')[5]),
+        promotion: m.promotion || null,
         color: m.color,
         san: m.san,
         from: m.from,
@@ -2520,10 +3451,10 @@ class Chess {
         captured: m.captured || null,
         fenBefore,
         fenAfter,
-        category: idx < 6 ? 'book' : 'good',
+        category: null,
         deltaW: 0,
         cpl: 0,
-        accuracy: 85,
+        accuracy: null,
         sharpness: 0,
         volatility: 5,
         bestMoveUci: null,
@@ -2533,7 +3464,7 @@ class Chess {
       });
     });
 
-    state.opening = detectOpening(sanList);
+    state.opening = header.FEN ? {eco: '—', name: 'Posição importada'} : detectOpening(sanList);
     state.currentPly = 0;
     state.retryMode = false;
     state.selectedSquare = null;
@@ -2541,179 +3472,247 @@ class Chess {
 
     renderAll();
     if (autoAnalyze) {
-      setTimeout(() => runFullAnalysis(), 120);
+      void runFullAnalysis();
     }
     return true;
   }
 
-  async function runFullAnalysis() {
-    if (state.moves.length === 0) return;
-    state.isAnalyzing = true;
-    state.cancelAnalysis = false;
+  async function tablebaseReference(fen, move) {
+    const fields = fen.split(' ');
+    if (fields[2] !== '-' || fields[0].replace(/[^kqrbnp]/gi,'').length > 7) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1800);
+    try {
+      const resp = await fetch('https://tablebase.lichess.ovh/standard?fen=' + encodeURIComponent(fen), {signal:ctrl.signal});
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      const names = {win:'vitória',loss:'derrota',draw:'empate','cursed-win':'vitória limitada pela regra dos 50 lances','blessed-loss':'derrota evitável pela regra dos 50 lances'};
+      if (!names[data.category]) return null;
+      const reply = data.moves?.find(x => x.uci === move);
+      const opposite = {win:'loss',loss:'win',draw:'draw','cursed-win':'blessed-loss','blessed-loss':'cursed-win'};
+      return {root:names[data.category], played:names[opposite[reply?.category]] || null, dtz:data.dtz, best:data.moves?.[0]?.san || null};
+    } catch (_) { return null; } finally { clearTimeout(timer); }
+  }
+  let reviewId = 0;
 
-    const progWrap = document.getElementById('progressBarContainer');
-    const progFill = document.getElementById('progressFill');
-    const progPct = document.getElementById('progressPct');
-    const progLabel = document.getElementById('progressLabel');
-    progWrap.classList.remove('hidden');
-
-    const depth = parseInt(document.getElementById('depthSelect').value, 10) || 12;
-    const fastDepth = Engine.mode === 'sf19' ? Math.min(depth, 12) : 2;
-    const total = state.positions.length;
-
-    for (let i = 0; i < total; i++) {
-      if (state.cancelAnalysis) break;
-      const pos = state.positions[i];
-      const useCloud = i < 16; // Opening/early middlegame cloud acceleration
-      const res = await Engine.evaluatePosition(pos.fen, fastDepth, useCloud);
-
-      pos.evalCp = res.cp;
-      pos.mate = res.mate;
-      pos.pvs = res.pvs || [];
-      pos.depth = res.depth;
-      pos.source = res.source;
-
-      // Classify move i (which transitions pos[i-1] -> pos[i])
-      if (i > 0) {
-        classifyMove(i - 1);
-      }
-
-      const pct = Math.round(((i + 1) / total) * 100);
-      progFill.style.width = `${pct}%`;
-      progPct.textContent = `${pct}%`;
-      progLabel.textContent = `Analisando lance ${Math.min(i, state.moves.length)}/${state.moves.length} (${res.source}, prof. ${res.depth})...`;
-
-      // Live UI refresh every 3 plies or at end
-      if (i % 3 === 0 || i === total - 1) {
-        updateVolatilityWindow();
-        renderEvaluationChart();
-        renderReviewMetrics();
-        renderMoveList();
-        if (state.currentPly === i) {
-          updateEvalBar();
-          renderCoachBanner();
-          renderMultiPv();
-        }
-        await new Promise(r => setTimeout(r, 12));
-      }
-    }
-
-    updateVolatilityWindow();
+  function stopReview() {
+    ++reviewId;
+    if (Engine.pending) Engine.reset('Análise interrompida.');
     state.isAnalyzing = false;
-    progWrap.classList.add('hidden');
-    if (!state.cancelAnalysis) {
-      saveCurrentAnalysis(true);
-    }
-    renderAll();
-    showToast('Análise concluída e salva automaticamente no app!');
+    document.getElementById('progressBarContainer').classList.add('hidden');
   }
 
-  function classifyMove(moveIdx) {
-    const m = state.moves[moveIdx];
-    const prev = state.positions[moveIdx];
-    const curr = state.positions[moveIdx + 1];
-
-    const prevChess = new Chess(m.fenBefore);
-    const legalCount = prevChess._legalMovesInternal().length;
-    const isForcedOnlyMove = legalCount <= 1;
-
-    const wdlBefore = evalToWDL(prev.evalCp, prev.mate);
-    const wdlAfter = evalToWDL(curr.evalCp, curr.mate);
-    const epBefore = m.color === 'w' ? wdlBefore.ep : (1 - wdlBefore.ep);
-    const epAfter = m.color === 'w' ? wdlAfter.ep : (1 - wdlAfter.ep);
-    const deltaW = Math.max(0, (epBefore - epAfter) * 100);
-
-    const cpBeforeMover = m.color === 'w' ? prev.evalCp : -prev.evalCp;
-    const cpAfterMover = m.color === 'w' ? curr.evalCp : -curr.evalCp;
-    const cpl = Math.max(0, Math.min(2000, cpBeforeMover - cpAfterMover));
-
-    const bestPv = prev.pvs && prev.pvs[0] ? prev.pvs[0] : null;
-    const secondPv = prev.pvs && prev.pvs[1] ? prev.pvs[1] : null;
-    const sharpness = (bestPv && secondPv) ? Math.abs(bestPv.cp - secondPv.cp) : 0;
-
-    const bestMoveUci = bestPv && bestPv.moves && bestPv.moves[0] ? bestPv.moves[0] : null;
-    const playedUci = m.from + m.to;
-    const isTopMove = bestMoveUci && bestMoveUci.startsWith(playedUci);
-
-    // Section 21: Rigorous sacrifice check (never classify obvious recaptures as brilliant!)
-    const prevMove = moveIdx > 0 ? state.moves[moveIdx - 1] : null;
-    const isObviousRecapture = !!(prevMove && prevMove.captured && m.to === prevMove.to && m.captured);
-    const matBefore = materialBalance(m.fenBefore) * (m.color === 'w' ? 1 : -1);
-    const matAfter = materialBalance(m.fenAfter) * (m.color === 'w' ? 1 : -1);
-    const nextMatAfter = (moveIdx + 1 < state.moves.length)
-      ? materialBalance(state.moves[moveIdx + 1].fenAfter) * (m.color === 'w' ? 1 : -1)
-      : matAfter;
-    const isSacrifice = !isObviousRecapture && !isForcedOnlyMove && ((nextMatAfter <= matBefore - 2) || (matAfter < matBefore && !m.captured));
-
-    m.isSacrifice = isSacrifice;
-    m.isForcedOnlyMove = isForcedOnlyMove;
-    m.epBefore = epBefore;
-    m.epAfter = epAfter;
-    m.phase = detectGamePhase(m.fenBefore, moveIdx);
-
-    const hModel = computeHumanDifficultyAndEntropy(prev, m, legalCount);
-    m.difficulty = hModel.difficulty;
-    m.entropy = hModel.entropy;
-    m.importance = hModel.importance;
-    m.motifs = detectTacticalMotifs(m, prev, curr);
-    m.deltaPositional = computePositionalDeltaText(m);
-
-    // Section 15: Subtypes of Missed Opportunities
-    let missSubtype = '';
-    const hadForcedMate = (prev.mate != null && ((m.color === 'w' && prev.mate > 0) || (m.color === 'b' && prev.mate < 0)));
-    const stillHasMate = (curr.mate != null && ((m.color === 'w' && curr.mate > 0) || (m.color === 'b' && curr.mate < 0)));
-
-    let category = 'good';
-    if (isForcedOnlyMove) {
-      category = 'best';
-    } else if (moveIdx < 6 && deltaW <= 4.5 && Math.abs(cpAfterMover) < 250) {
-      category = 'book';
-    } else if ((isTopMove || deltaW <= 1.5) && isSacrifice && hModel.difficulty >= 1.1 && epAfter >= 0.56 && epBefore < 0.94 && moveIdx >= 8) {
-      category = 'brilliant';
-    } else if ((isTopMove || deltaW <= 1.5) && sharpness >= 150 && hModel.difficulty >= 0.9 && moveIdx >= 6) {
-      category = 'great';
-    } else if (isTopMove || deltaW <= 1.5) {
-      category = 'best';
-    } else if (deltaW <= 4.0) {
-      category = 'excellent';
-    } else if (deltaW <= 8.0) {
-      category = 'good';
-    } else if (hadForcedMate && !stillHasMate) {
-      category = 'miss';
-      missSubtype = 'Mate perdido';
-    } else if (epBefore >= 0.85 && deltaW > 16 && epAfter >= 0.45) {
-      category = 'miss';
-      missSubtype = 'Vitória perdida';
-    } else if (epBefore >= 0.42 && epBefore <= 0.58 && epAfter < 0.22 && sharpness >= 150) {
-      category = 'miss';
-      missSubtype = 'Empate perdido';
-    } else if (deltaW <= 14.0) {
-      category = 'inaccuracy';
-    } else if (deltaW <= 22.0) {
-      category = 'mistake';
-    } else {
-      category = 'blunder';
+  function terminalScore(board, claimedDraw) {
+    if (board.in_checkmate()) {
+      return {evalCp: null, mate: 0, wdl: board.turn() === 'w' ? [0,0,1000] : [1000,0,0], source: 'Xeque-mate'};
     }
+    if (board.in_stalemate() || board.insufficient_material() || claimedDraw) {
+      return {evalCp: 0, mate: null, wdl: [0,1000,0], source: 'Empate pelas regras'};
+    }
+    return null;
+  }
 
-    m.category = category;
-    m.missSubtype = missSubtype;
-    m.deltaW = deltaW;
-    m.cpl = cpl;
-    m.accuracy = isForcedOnlyMove ? 100 : moveAccuracyFromDeltaW(deltaW);
-    m.sharpness = sharpness;
-    m.bestMoveUci = bestMoveUci;
-    m.bestLineSan = bestPv ? uciLineToSan(m.fenBefore, bestPv.moves) : '';
-    m.analyzed = true;
-    const lvl = document.getElementById('explainLevelSelect')?.value || 'intermediario';
-    m.explanation = generateContextualExplanation(m, prev, curr, lvl);
+  async function runFullAnalysis() {
+    if (!state.moves.length || state.isAnalyzing) return;
+    const id = ++reviewId;
+    state.isAnalyzing = true;
+    const depth = Number(document.getElementById('depthSelect').value);
+    const wrap = document.getElementById('progressBarContainer');
+    const label = document.getElementById('progressLabel');
+    const initialFen = state.positions[0].fen;
+    const history = [];
+    const board = new Chess(initialFen);
+    wrap.classList.remove('hidden');
+    label.textContent = 'Preparando Stockfish 19…';
+    try {
+      await Engine.init();
+      if (id !== reviewId) return;
+      if (state.positions.some(p => p.reviewDepth && p.reviewDepth !== depth)) {
+        for (const p of state.positions) Object.assign(p, {wdl: null, evalCp: null, mate: null, pvs: [], depth: 0, reviewDepth: null});
+        for (const m of state.moves) Object.assign(m, {analyzed: false, category: null, accuracy: null, playedLine: null, bestMoveUci: null, bestLineSan: ''});
+        renderAll();
+      }
+      Engine.worker.postMessage('ucinewgame');
+      for (let i = 0; i < state.positions.length; i++) {
+        const pos = state.positions[i];
+        const m = state.moves[i];
+        const claim = !m && state.result === '1/2-1/2' &&
+          (board.in_threefold_repetition() || Number(pos.fen.split(' ')[4]) >= 100);
+        const terminal = terminalScore(board, claim);
+        if (terminal) Object.assign(pos, terminal, {depth: 0, pvs: []});
+        else if (!(pos.reviewDepth === depth && (!m || m.analyzed))) {
+          const command = 'position fen ' + initialFen + (history.length ? ' moves ' + history.join(' ') : '');
+          const count = Math.min(3, board.moves().length);
+          const progress = (d, target, note) => {
+            label.textContent = 'Posição ' + (i + 1) + '/' + state.positions.length +
+              ' · ' + note + ' · profundidade ' + d + '/' + target;
+          };
+          const search = async (d, onlyMove) => Engine.search(command, pos.fen, d,
+            onlyMove ? 1 : count, onlyMove, reached => progress(reached, d, onlyMove ? 'lance jogado' : 'alternativas'));
+          const compare = async d => {
+            const lines = await search(d);
+            if (id !== reviewId || !m) return {lines};
+            const playedUci = uciMove(m);
+            const played = lines.find(p => p.moves[0] === playedUci) || (await search(d, playedUci))[0];
+            // A restricted search can discover a stronger move at the horizon.
+            // Keep both observations and the original unrestricted ranking visible.
+            return {lines, played};
+          };
+          let result = await compare(depth);
+          if (id !== reviewId) return;
+          if (m && (Math.abs(expectedWhite(result.lines[0]) - expectedWhite(result.played)) >= 12 ||
+              sacrificeEvidence(m, result.played) || result.played.mate !== null || result.lines[0].mate !== null)) {
+            result = await compare(depth + 2);
+            if (id !== reviewId) return;
+          }
+          const best = result.lines[0];
+          Object.assign(pos, {evalCp: best.cp, mate: best.mate, wdl: best.wdl, depth: best.depth,
+            pvs: result.lines, source: ENGINE_NAME, reviewDepth: depth});
+          pos.tablebase = await tablebaseReference(pos.fen, m ? uciMove(m) : '');
+          if (id !== reviewId) return;
+          if (m) classifyMove(i, result.played);
+        }
+        if (m) {
+          history.push(uciMove(m));
+          board.move(m);
+        }
+        const pct = Math.round(100 * (i + 1) / state.positions.length);
+        document.getElementById('progressFill').style.width = pct + '%';
+        document.getElementById('progressPct').textContent = pct + '%';
+        if (i % 3 === 0 || i === state.currentPly) { updateVolatilityWindow(); renderAll(); }
+      }
+      updateVolatilityWindow();
+      if (saveCurrentAnalysis(true)) showToast('Revisão concluída.');
+    } catch (err) {
+      if (id === reviewId) showToast(err.message);
+    } finally {
+      if (id === reviewId) {
+        state.isAnalyzing = false;
+        wrap.classList.add('hidden');
+        renderAll();
+      }
+    }
+  }
+
+  function sacrificeEvidence(m, pv) {
+    if (!pv || pv.moves.length < 3) return false;
+    const board = new Chess(m.fenBefore);
+    const side = m.color === 'w' ? 1 : -1;
+    const initial = side * materialBalance(m.fenBefore);
+    for (let i = 0; i < 3; i++) {
+      const u = pv.moves[i];
+      const step = board.move({from: u.slice(0,2), to: u.slice(2,4), promotion: u[4]});
+      if (!step || (i === 1 && (!step.captured || step.to !== m.to))) return false;
+      if (i >= 1 && side * materialBalance(board.fen()) > initial - 2) return false;
+    }
+    return true;
+  }
+
+  function positionalFacts(move) {
+    const board = new Chess(move.fenAfter);
+    const piece = board.get(move.to);
+    if (!piece) return [];
+    const squares = board.board().flat().filter(Boolean);
+    // chess.js 0.10 lists pieces by rank and file without square names.
+    const pawns = [];
+    board.board().forEach((row,r) => row.forEach((p,c) => {
+      if (p?.type === 'p') pawns.push({file:c, rank:8-r, color:p.color});
+    }));
+    const file = 'abcdefgh'.indexOf(move.to[0]), rank = Number(move.to[1]);
+    const friends = pawns.filter(p => p.color === move.color);
+    const enemies = pawns.filter(p => p.color !== move.color);
+    const facts = [];
+    if (piece.type === 'p') {
+      const ahead = p => move.color === 'w' ? p.rank > rank : p.rank < rank;
+      if (!enemies.some(p => Math.abs(p.file-file) <= 1 && ahead(p)))
+        facts.push('O peão em ' + move.to + ' é passado: os peões adversários nas colunas vizinhas ou na mesma coluna já não podem bloquear seu avanço diretamente.');
+      if (!friends.some(p => Math.abs(p.file-file) === 1))
+        facts.push('O peão em ' + move.to + ' fica isolado, sem peões aliados nas colunas vizinhas.');
+      if (friends.filter(p => p.file === file).length > 1)
+        facts.push('Há peões aliados dobrados na coluna ' + move.to[0] + '.');
+    } else if (piece.type === 'r' && !friends.some(p => p.file === file)) {
+      facts.push('A torre ocupa a coluna ' + move.to[0] + ', ' + (enemies.some(p => p.file === file) ? 'semiaberta' : 'aberta') + '.');
+    } else if (piece.type === 'n') {
+      const targets = [];
+      for (const [dc,dr] of [[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]]) {
+        const c=file+dc, r=rank+dr;
+        if (c<0 || c>7 || r<1 || r>8) continue;
+        const square='abcdefgh'[c]+r, target=board.get(square);
+        if (target && target.color !== move.color && 'kqr'.includes(target.type)) targets.push(square);
+      }
+      if (targets.length >= 2) facts.push('O cavalo ataca simultaneamente ' + targets.join(' e ') + '. A variante mostra como o adversário pode responder.');
+    }
+    if (move.captured === 'b' && squares.filter(p => p.type === 'b' && p.color !== move.color).length === 1)
+      facts.push('A captura desfaz o par de bispos do adversário.');
+    return facts.slice(0,2);
+  }
+
+  function classifyMove(i, played) {
+    const m = state.moves[i];
+    const pos = state.positions[i];
+    const [best, second] = pos.pvs;
+    const sign = m.color === 'w' ? 1 : -1;
+    const asMover = pv => m.color === 'w' ? expectedWhite(pv) : 100 - expectedWhite(pv);
+    const before = asMover(best), after = asMover(played);
+    const delta = Math.max(0, before - after);
+    const gap = second ? Math.max(0, before - asMover(second)) : 0;
+    const isBest = uciMove(m) === best.moves[0];
+    const recapture = i > 0 && state.moves[i-1].captured && m.captured && state.moves[i-1].to === m.to;
+    const sacrifice = isBest && !recapture && sacrificeEvidence(m, played) && !m.san.includes('#');
+    const prefix = state.moves.slice(0, i + 1).map(p => p.san).join(' ');
+    const inBook = state.positions[0].fen === new Chess().fen() &&
+      OPENING_BOOK.some(e => e.moves === prefix || e.moves.startsWith(prefix + ' '));
+    let category;
+    if (!second && isBest) category = 'best';
+    else if (sacrifice && after >= 48 && second && gap >= 3) category = 'brilliant';
+    else if (isBest && gap >= 12 && second) category = 'great';
+    else if (inBook && delta <= 4) category = 'book';
+    else if (isBest) category = 'best';
+    else if (delta <= 4) category = 'excellent';
+    else if (delta <= 8) category = 'good';
+    else if (before >= 85 && after >= 35 && after <= 65 && delta > 18) category = 'miss';
+    else if (delta <= 15) category = 'inaccuracy';
+    else if (delta <= 25) category = 'mistake';
+    else category = 'blunder';
+    Object.assign(m, {category, deltaW: delta, accuracy: moveAccuracyFromDeltaW(delta),
+      cpl: best.cp !== null && played.cp !== null ? Math.max(0, sign * (best.cp - played.cp)) : null,
+      sharpness: gap, bestMoveUci: best.moves[0], bestLineSan: uciLineToSan(pos.fen, best.moves),
+      analyzed: true, playedLine: played, searchDepth: best.depth});
+    m.epBefore = before / 100;
+    m.epAfter = after / 100;
+    const legalCount = new Chess(m.fenBefore).moves().length;
+    m.isForcedOnlyMove = legalCount === 1;
+    m.isSacrifice = sacrifice;
+    m.phase = detectGamePhase(m.fenBefore, 2 * (m.moveNum - 1));
+    const h = computeHumanDifficultyAndEntropy(pos, m, legalCount);
+    Object.assign(m, {difficulty:h.difficulty, entropy:h.entropy, importance:h.importance});
+    m.motifs = detectTacticalMotifs(m, pos, played);
+    m.deltaPositional = computePositionalDeltaText(m);
+    const facts = positionalFacts(m);
+    if (m.san.includes('#')) facts.push('O lance dá xeque-mate.');
+    else if (m.san.includes('+')) facts.push('O lance dá xeque.');
+    if (m.promotion) facts.push('O peão promove em ' + m.to + '.');
+    if (m.flags.includes('k') || m.flags.includes('q')) facts.push('O rei e a torre se reposicionam pelo roque.');
+    if (category === 'brilliant') facts.push('Na defesa principal, o adversário captura em ' + m.to +
+      ' e conserva ao menos dois pontos de material após a sua resposta. A continuação sustenta a compensação.');
+    if (second && gap >= 12) facts.push('A segunda opção, ' + uciToSan(pos.fen, second.moves[0]) +
+      ', cede ' + gap.toFixed(1) + ' pontos percentuais de resultado esperado frente à primeira.');
+    if (category === 'book') facts.push('A sequência coincide com o repertório de aberturas do aplicativo.');
+    const reply = uciLineToSan(m.fenAfter, played.moves.slice(1));
+    if (reply) facts.push('Continuação após ' + m.san + ' contra a melhor resposta encontrada: ' + reply + '.');
+    facts.push('Resultado esperado de quem jogou: ' + before.toFixed(1) + '% na linha principal e ' +
+      after.toFixed(1) + '% no lance jogado (profundidade ' + best.depth + ').');
+    if (pos.tablebase?.played) facts.push('Syzygy, do ponto de vista de quem joga: ' + pos.tablebase.root + ' antes, ' + pos.tablebase.played + ' após ' + m.san + '.');
+    m.explanation = facts.join(' ');
   }
 
   function updateVolatilityWindow() {
-    const winSeries = state.positions.map(p => cpToWinPct(p.evalCp));
+    const winSeries = state.positions.map(expectedWhite);
     for (let i = 0; i < state.moves.length; i++) {
       const start = Math.max(0, i - 2);
       const end = Math.min(winSeries.length - 1, i + 2);
-      const slice = winSeries.slice(start, end + 1);
+      const slice = winSeries.slice(start, end + 1).filter(Number.isFinite);
+      if (!slice.length) continue;
       const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
       const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / slice.length;
       state.moves[i].volatility = Math.sqrt(variance);
@@ -2869,7 +3868,7 @@ class Chess {
     const pos = state.positions[state.currentPly] || state.positions[0];
     const cp = pos.evalCp || 0;
     const mate = pos.mate;
-    const winWhite = cpToWinPct(cp);
+    const winWhite = expectedWhite(pos);
 
     const wrap = document.getElementById('evalBarWrap');
     const fill = document.getElementById('evalBarFill');
@@ -2877,7 +3876,7 @@ class Chess {
     const lblBot = document.getElementById('evalLabelBottom');
 
     wrap.classList.toggle('flipped', state.flipped);
-    fill.style.height = `${Math.max(4, Math.min(96, winWhite))}%`;
+    fill.style.height = `${Math.max(4, Math.min(96, winWhite ?? 50))}%`;
 
     let text = '0.0';
     if (mate != null) {
@@ -2887,7 +3886,9 @@ class Chess {
       text = pawns >= 10 ? pawns.toFixed(0) : pawns.toFixed(1);
     }
 
-    const whiteBetter = cp >= 0;
+    if (winWhite === null) text = '—';
+    if (mate === 0) text = '#';
+    const whiteBetter = mate !== null ? winWhite >= 50 : cp >= 0;
     if (!state.flipped) {
       lblBot.textContent = whiteBetter ? text : '';
       lblTop.textContent = !whiteBetter ? text : '';
@@ -2896,8 +3897,8 @@ class Chess {
       lblBot.textContent = !whiteBetter ? text : '';
     }
 
-    document.getElementById('winProbText').textContent = `Brancas ${winWhite.toFixed(0)}% • Pretas ${(100 - winWhite).toFixed(0)}%`;
-    document.getElementById('mathWinWhite').textContent = `${winWhite.toFixed(1)}%`;
+    document.getElementById('winProbText').textContent = pos.wdl ? `Vitória B ${(pos.wdl[0]/10).toFixed(1)}% · Empate ${(pos.wdl[1]/10).toFixed(1)}% · Vitória P ${(pos.wdl[2]/10).toFixed(1)}%` : 'Aguardando avaliação';
+    document.getElementById('mathWinWhite').textContent = winWhite === null ? '—' : `${winWhite.toFixed(1)}%`;
   }
 
   function renderPlayerBars() {
@@ -2957,7 +3958,15 @@ class Chess {
     }
 
     const m = state.moves[state.currentPly - 1];
-    const cat = CATEGORIES[m.category] || CATEGORIES.good;
+    if (!m.analyzed) {
+      iconEl.textContent = '…';
+      titleEl.textContent = m.san + ' · aguardando análise';
+      descEl.textContent = 'A classificação aparece ao concluir a busca.';
+      document.getElementById('coachMotifsRow').replaceChildren();
+      bestWrap.classList.add('hidden');
+      return;
+    }
+    const cat = CATEGORIES[m.category];
     iconEl.textContent = cat.symbol;
     iconEl.style.background = cat.bg;
     iconEl.style.color = cat.color;
@@ -2989,11 +3998,11 @@ class Chess {
     const bM = computePlayerMetrics(state.moves, 'b');
 
     document.getElementById('revWhiteAcc').textContent = wM.accuracy != null ? `${wM.accuracy.toFixed(1)}%` : '--%';
-    document.getElementById('revWhiteElo').textContent = wM.estElo || '----';
+    document.getElementById('revWhiteElo').textContent = wM.nonForcedCount ?? 0;
     document.getElementById('revWhiteAcpl').textContent = wM.acpl != null ? wM.acpl.toFixed(0) : '--';
 
     document.getElementById('revBlackAcc').textContent = bM.accuracy != null ? `${bM.accuracy.toFixed(1)}%` : '--%';
-    document.getElementById('revBlackElo').textContent = bM.estElo || '----';
+    document.getElementById('revBlackElo').textContent = bM.nonForcedCount ?? 0;
     document.getElementById('revBlackAcpl').textContent = bM.acpl != null ? bM.acpl.toFixed(0) : '--';
 
     // Multidimensional Profile & Position-based Phase breakdown (Sections 10.3, 12, 13.3)
@@ -3007,11 +4016,6 @@ class Chess {
     document.getElementById('profConversion').textContent = fmtPair(wM.profile.conversion, bM.profile.conversion);
     document.getElementById('profCritical').textContent = fmtPair(wM.profile.critical, bM.profile.critical);
     document.getElementById('profHarmonic').textContent = fmtPair(wM.harmonic != null ? Math.round(wM.harmonic) : null, bM.harmonic != null ? Math.round(bM.harmonic) : null);
-
-    const confBox = document.getElementById('eloConfidenceBox');
-    if (confBox && wM.estElo && bM.estElo) {
-      confBox.textContent = `Faixas estatísticas (incerteza de partida única): Brancas ${wM.eloLow}–${wM.eloHigh} Elo • Pretas ${bM.eloLow}–${bM.eloHigh} Elo.`;
-    }
 
     // Clickable Classification Table
     const counts = {};
@@ -3083,7 +4087,7 @@ class Chess {
       listEl.innerHTML = `<div class="text-xs text-slate-400 py-2">Nenhum lance classificado como <strong>${cat.label}</strong> nesta partida. Aproveite a Mini Aula conceitual abaixo ou escolha outra categoria acima!</div>`;
       document.getElementById('lessonSpecificText').textContent = `Sem ocorrências de "${cat.label}" nesta partida. Quando surgir um lance dessa categoria, ele aparecerá aqui com explicação detalhada e comparação direta com o motor neural.`;
       document.getElementById('lessonCompareRow').classList.add('hidden');
-      document.getElementById('lessonDeltaBadge').textContent = 'ΔW: --';
+      document.getElementById('lessonDeltaBadge').textContent = 'ΔE: --';
     } else {
       listEl.innerHTML = matching.map(m => {
         const prefix = m.color === 'w' ? `${m.moveNum}.` : `${m.moveNum}...`;
@@ -3114,7 +4118,7 @@ class Chess {
     state.selectedLessonPly = m.ply;
     state.previewBestArrow = true;
     goToPly(m.ply, false);
-    document.getElementById('lessonDeltaBadge').textContent = `ΔW: -${m.deltaW.toFixed(1)}%`;
+    document.getElementById('lessonDeltaBadge').textContent = `ΔE: ${m.deltaW.toFixed(1)} p.p.`;
     document.getElementById('lessonSpecificText').textContent = m.explanation;
     document.getElementById('lessonCompareRow').classList.remove('hidden');
     document.getElementById('lessonPlayedSan').textContent = `${m.color === 'w' ? m.moveNum + '.' : m.moveNum + '...'} ${m.san}`;
@@ -3134,12 +4138,12 @@ class Chess {
           ? (pv.mate > 0 ? `+M${pv.mate}` : `-M${Math.abs(pv.mate)}`)
           : `${pv.cp >= 0 ? '+' : ''}${(pv.cp / 100).toFixed(2)}`;
         const sanLine = uciLineToSan(pos.fen, pv.moves);
-        const badgeCls = pv.cp >= 0 ? 'bg-slate-100 text-slate-900' : 'bg-slate-800 text-slate-100 border border-slate-600';
+        const badgeCls = (pv.mate ?? pv.cp) >= 0 ? 'bg-slate-100 text-slate-900' : 'bg-slate-800 text-slate-100 border border-slate-600';
         return `
           <div class="flex items-center gap-2 bg-[#131822] border border-[#263042] rounded-lg px-2.5 py-2">
             <span class="text-[10px] font-bold text-slate-500 w-4">#${i + 1}</span>
             <span class="font-mono-num font-bold text-[11px] px-1.5 py-0.5 rounded shrink-0 ${badgeCls}">${evalTxt}</span>
-            <span class="font-mono-num text-slate-200 truncate flex-1">${sanLine || '--'}</span>
+            <span class="font-mono-num text-slate-200 break-words flex-1">${sanLine || '--'}</span>
             <span class="text-[10px] text-slate-500 shrink-0">d${pv.depth}</span>
           </div>
         `;
@@ -3148,13 +4152,12 @@ class Chess {
 
     // Update math cards (WDL, D(m), Sharpness, Entropy, Positional Delta, Source)
     const m = state.currentPly > 0 ? state.moves[state.currentPly - 1] : null;
-    const wdl = evalToWDL(pos.evalCp, pos.mate);
-    document.getElementById('mathWinWhite').textContent = `${(wdl.win * 100).toFixed(0)}% / ${(wdl.draw * 100).toFixed(0)}% / ${(wdl.loss * 100).toFixed(0)}%`;
-    document.getElementById('mathDifficulty').textContent = m && m.difficulty != null ? `${m.difficulty.toFixed(2)} nats` : '0.00 nats';
-    document.getElementById('mathSharpness').textContent = m ? `${(m.sharpness / 100).toFixed(2)} / H=${(m.entropy || 0).toFixed(2)}` : '0.00 / H=0.00';
-    document.getElementById('mathVolatility').textContent = m ? `${m.volatility.toFixed(1)}%` : '0.0%';
+    document.getElementById('mathWinWhite').textContent = pos.wdl ? pos.wdl.map(n => (n/10).toFixed(1) + '%').join(' / ') : '—';
+    document.getElementById('mathDifficulty').textContent = m?.analyzed ? m.difficulty.toFixed(2) + ' nats' : '—';
+    document.getElementById('mathSharpness').textContent = m?.analyzed ? m.sharpness.toFixed(1) + ' p.p. / ' + m.entropy.toFixed(2) + ' bits' : '—';
+    document.getElementById('mathVolatility').textContent = m?.analyzed ? m.volatility.toFixed(1) + ' p.p.' : '—';
     const srcEl = document.getElementById('mathSourceBadge');
-    if (srcEl) srcEl.textContent = pos.source ? `${pos.source} (d${pos.depth})` : 'Aguardando';
+    if (srcEl) srcEl.textContent = pos.source ? `${pos.source}${pos.depth ? ' · d' + pos.depth : ''}${pos.tablebase ? ' · Syzygy: ' + pos.tablebase.root : ''}` : 'Aguardando';
     const deltaEl = document.getElementById('mathDeltaPositional');
     if (deltaEl) deltaEl.textContent = m && m.deltaPositional ? `Δx(s): ${m.deltaPositional}` : 'Vetor Δx(s): selecione um lance para inspecionar.';
 
@@ -3166,9 +4169,9 @@ class Chess {
 
   function renderEvaluationChart() {
     const ctx = document.getElementById('evalChart');
-    if (!ctx) return;
-    const labels = state.positions.map((_, i) => i === 0 ? 'Início' : `${Math.ceil(i / 2)}${i % 2 === 1 ? '.' : '...'}`);
-    const values = state.positions.map(p => Number((cpToWinPct(p.evalCp) - 50).toFixed(1)));
+    if (!ctx || !window.Chart) return;
+    const labels = state.positions.map((_, i) => i === 0 ? 'Início' : `${state.moves[i-1].moveNum}${state.moves[i-1].color === 'w' ? '.' : '...'}`);
+    const values = state.positions.map(p => p.wdl ? expectedWhite(p) - 50 : null);
     const pointColors = state.positions.map((_, i) => {
       if (i === 0) return 'transparent';
       const m = state.moves[i - 1];
@@ -3223,7 +4226,7 @@ class Chess {
 
   function renderRadarChart(radarData) {
     const ctx = document.getElementById('radarChart');
-    if (!ctx) return;
+    if (!ctx || !window.Chart) return;
 
     if (state.radarChart) {
       state.radarChart.data.datasets[0].data = radarData.white;
@@ -3277,29 +4280,16 @@ class Chess {
   function renderMoveList() {
     const el = document.getElementById('moveListContainer');
     let html = '';
-    for (let i = 0; i < state.moves.length; i += 2) {
-      const w = state.moves[i];
-      const b = state.moves[i + 1];
-      const wCat = w.analyzed ? CATEGORIES[w.category] : null;
-      const bCat = b && b.analyzed ? CATEGORIES[b.category] : null;
-
-      html += `
-        <div class="grid grid-cols-12 items-center text-xs py-0.5 px-1 rounded hover:bg-[#1a202c]">
-          <span class="col-span-2 font-mono-num text-slate-500 font-semibold">${w.moveNum}.</span>
-          <div class="col-span-5">
-            <span data-ply="${w.ply}" class="move-pill ${state.currentPly === w.ply ? 'active' : 'text-slate-200'}">
-              <span>${w.san}</span>
-              ${wCat ? `<span class="text-[10px] font-extrabold" style="color:${state.currentPly === w.ply ? '#fff' : wCat.color}">${wCat.symbol}</span>` : ''}
-            </span>
-          </div>
-          <div class="col-span-5">
-            ${b ? `<span data-ply="${b.ply}" class="move-pill ${state.currentPly === b.ply ? 'active' : 'text-slate-200'}">
-              <span>${b.san}</span>
-              ${bCat ? `<span class="text-[10px] font-extrabold" style="color:${state.currentPly === b.ply ? '#fff' : bCat.color}">${bCat.symbol}</span>` : ''}
-            </span>` : ''}
-          </div>
-        </div>
-      `;
+    for (let i = 0; i < state.moves.length;) {
+      const first = state.moves[i];
+      const white = first.color === 'w' ? state.moves[i++] : null;
+      const black = state.moves[i]?.color === 'b' ? state.moves[i++] : null;
+      const cell = m => {
+        if (!m) return '<div class="col-span-5"></div>';
+        const cat = m.analyzed ? CATEGORIES[m.category] : null;
+        return `<div class="col-span-5"><span data-ply="${m.ply}" class="move-pill ${state.currentPly === m.ply ? 'active' : ''}">${m.san} ${cat ? cat.symbol : ''}</span></div>`;
+      };
+      html += `<div class="grid grid-cols-12 text-xs py-0.5"><span class="col-span-2">${first.moveNum}.</span>${cell(white)}${cell(black)}</div>`;
     }
     el.innerHTML = html || '<div class="text-xs text-slate-500 p-2">Nenhum lance carregado.</div>';
   }
@@ -3344,7 +4334,7 @@ class Chess {
     if (state.playTimer) { clearInterval(state.playTimer); state.playTimer = null; }
     const btn = document.getElementById('btnPlayPause');
     btn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i>`;
-    lucide.createIcons();
+    window.lucide?.createIcons();
   }
 
   function togglePlayback() {
@@ -3356,7 +4346,7 @@ class Chess {
     state.isPlaying = true;
     const btn = document.getElementById('btnPlayPause');
     btn.innerHTML = `<i data-lucide="pause" class="w-4 h-4"></i>`;
-    lucide.createIcons();
+    window.lucide?.createIcons();
 
     state.playTimer = setInterval(() => {
       if (state.currentPly < state.moves.length) {
@@ -3377,15 +4367,15 @@ class Chess {
       if (attempt) {
         const fb = document.getElementById('coachRetryFeedback');
         fb.classList.remove('hidden');
-        const uci = attempt.from + attempt.to;
+        const uci = uciMove(attempt);
         const bestUci = pos.pvs && pos.pvs[0] && pos.pvs[0].moves && pos.pvs[0].moves[0] ? pos.pvs[0].moves[0] : null;
         const nextReal = state.moves[state.currentPly];
 
-        if (bestUci && bestUci.startsWith(uci)) {
+        if (bestUci && bestUci === uci) {
           playSound('brilliant');
           fb.className = 'mt-2 text-xs font-bold px-3 py-2 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300';
           fb.textContent = `Excelente! ${attempt.san} é exatamente o melhor lance recomendado pelo motor neural!`;
-        } else if (nextReal && nextReal.from === attempt.from && nextReal.to === attempt.to) {
+        } else if (nextReal && uciMove(nextReal) === uci) {
           playSound('move');
           goToPly(state.currentPly + 1, false);
           return;
@@ -3426,8 +4416,9 @@ class Chess {
   function setSavedAnalyses(list) {
     try {
       localStorage.setItem(STORAGE_SAVED_KEY, JSON.stringify(list.slice(0, 40)));
-    } catch (_) {}
+    } catch (_) { return false; }
     renderSavedAnalyses();
+    return true;
   }
 
   function saveCurrentAnalysis(silent = false) {
@@ -3444,14 +4435,14 @@ class Chess {
 
     const record = {
       id,
+      reviewVersion: 2, result: state.result,
       savedAt: Date.now(),
       meta: { ...state.meta },
       opening: { ...state.opening },
       pgn: state.pgn,
       whiteAcc: wM.accuracy != null ? Number(wM.accuracy.toFixed(1)) : null,
       blackAcc: bM.accuracy != null ? Number(bM.accuracy.toFixed(1)) : null,
-      whiteEloEst: wM.estElo,
-      blackEloEst: bM.estElo,
+
       brilliants: counts.brilliant,
       blunders: counts.blunder,
       positions: state.positions,
@@ -3460,15 +4451,26 @@ class Chess {
 
     const list = getSavedAnalyses().filter(x => x.id !== id);
     list.unshift(record);
-    setSavedAnalyses(list);
+    if (!setSavedAnalyses(list)) {
+      showToast('Armazenamento cheio. A revisão está disponível nesta sessão.');
+      return false;
+    }
     if (!silent) showToast('Análise salva na aba "Salvas"!');
+    return true;
   }
 
   function loadSavedAnalysisById(id) {
     const rec = getSavedAnalyses().find(x => x.id === id);
     if (!rec) return;
     stopPlayback();
-    state.cancelAnalysis = true;
+    stopReview();
+    if (rec.reviewVersion !== 2 && rec.pgn) {
+      loadGameFromPgn(rec.pgn, rec.meta, false);
+      activateTab('revisao');
+      showToast('Partida recuperada. Toque em Analisar para recalcular a revisão antiga.');
+      return;
+    }
+    state.result = rec.result || '*';
     state.meta = { ...rec.meta };
     state.opening = { ...rec.opening };
     state.pgn = rec.pgn;
@@ -3541,7 +4543,7 @@ class Chess {
         </div>
       `;
     }).join('');
-    lucide.createIcons();
+    window.lucide?.createIcons();
   }
 
   async function fetchChessComGames(username, silent = false) {
@@ -3780,12 +4782,12 @@ class Chess {
     });
 
     document.getElementById('btnAnalyzeFull').addEventListener('click', () => runFullAnalysis());
-    document.getElementById('btnCancelAnalysis').addEventListener('click', () => { state.cancelAnalysis = true; });
+    document.getElementById('btnCancelAnalysis').addEventListener('click', () => { stopReview(); });
 
     document.getElementById('btnMute').addEventListener('click', () => {
       isMuted = !isMuted;
       document.getElementById('btnMute').innerHTML = `<i data-lucide="${isMuted ? 'volume-x' : 'volume-2'}" class="w-4 h-4"></i>`;
-      lucide.createIcons();
+      window.lucide?.createIcons();
     });
 
     document.getElementById('btnCopyPgn').addEventListener('click', () => {
@@ -3902,7 +4904,7 @@ class Chess {
   // 15. BOOTSTRAP
   // =========================================================================
   window.addEventListener('DOMContentLoaded', async () => {
-    lucide.createIcons();
+    window.lucide?.createIcons();
     bindEvents();
     renderSavedAnalyses();
 
@@ -3922,8 +4924,7 @@ class Chess {
 
     // Load Kasparov's Immortal immediately so the app opens rich and ready
     loadGameFromPgn(CLASSIC_GAMES.kasparov.pgn, CLASSIC_GAMES.kasparov, false);
-    await Engine.init();
-    runFullAnalysis();
+    void runFullAnalysis();
 
     if (savedUser && autoSync) {
       fetchChessComGames(savedUser, true);
