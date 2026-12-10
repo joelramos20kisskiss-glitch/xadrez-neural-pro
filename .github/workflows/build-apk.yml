@@ -1,4 +1,4 @@
-name: Build Xadrez Neural Pro APK
+name: Build Casa 64 APK
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify index.html exists
+      - name: Verify indexatualizado.html exists
         run: test -f indexatualizado.html
 
       - name: Setup JDK 17
@@ -30,7 +30,7 @@ jobs:
 
       - name: Generate Android Project
         run: |
-          mkdir -p app/src/main/java/com/xadrezneural/pro app/src/main/assets
+          mkdir -p app/src/main/java/com/casa64/xadrez app/src/main/assets
           cp indexatualizado.html app/src/main/assets/index.html
 
           cat << 'EOF' > settings.gradle.kts
@@ -48,7 +48,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "XadrezNeuralPro"
+          rootProject.name = "Casa64"
           include(":app")
           EOF
 
@@ -71,14 +71,14 @@ jobs:
               id("org.jetbrains.kotlin.android")
           }
           android {
-              namespace = "com.xadrezneural.pro"
+              namespace = "com.casa64.xadrez"
               compileSdk = 34
               defaultConfig {
-                  applicationId = "com.xadrezneural.pro"
+                  applicationId = "com.casa64.xadrez"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "2.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -102,7 +102,7 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:hardwareAccelerated="true"
-                  android:label="Xadrez Neural Pro"
+                  android:label="Casa 64"
                   android:supportsRtl="true"
                   android:theme="@style/Theme.AppCompat.NoActionBar">
                   <activity
@@ -118,8 +118,8 @@ jobs:
           </manifest>
           EOF
 
-          cat << 'EOF' > app/src/main/java/com/xadrezneural/pro/MainActivity.kt
-          package com.xadrezneural.pro
+          cat << 'EOF' > app/src/main/java/com/casa64/xadrez/MainActivity.kt
+          package com.casa64.xadrez
 
           import android.annotation.SuppressLint
           import android.graphics.Color
@@ -174,10 +174,10 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk XadrezNeuralPro.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk Casa64.apk
 
-      - name: Upload XadrezNeuralPro.apk
+      - name: Upload Casa64.apk
         uses: actions/upload-artifact@v4
         with:
-          name: XadrezNeuralPro-APK
-          path: XadrezNeuralPro.apk
+          name: Casa64-APK
+          path: Casa64.apk
