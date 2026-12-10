@@ -31,7 +31,30 @@ jobs:
       - name: Generate Android Project
         run: |
           mkdir -p app/src/main/java/com/casa64/xadrez app/src/main/assets
-          cp indexatualizado.html app/src/main/assets/index.html
+          set -euo pipefail
+          out=app/src/main/assets
+          mkdir -p "$out"
+          cp indexatualizado.html "$out/index.html"
+          release=https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1
+          fetch() { curl --retry 3 --fail --location --silent --show-error "$1" -o "$out/$2"; }
+          fetch "$release/stockfish-19-single.js" stockfish-19-single.js
+          fetch "$release/stockfish-19-single.wasm" stockfish-19-single.wasm
+          (
+            cd "$out"
+            sha256sum -c <<'HASHES'
+          8071dee87312f74805a859de933e1a1ef465579ab1a51fbd597388cdce9d444d  stockfish-19-single.js
+          991bede2f253ebb08ff01fcc48270f4b9c8e66b12d5bd5f8d6f52eb3e3b3a740  stockfish-19-single.wasm
+          HASHES
+          )
+          fetch https://raw.githubusercontent.com/nmrugg/stockfish.js/v19.0.1/Copying.txt Stockfish-COPYING.txt
+          fetch https://cdn.tailwindcss.com/3.4.17 tailwind.js
+          fetch https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js chart.js
+          fetch https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js lucide.js
+          sed -i \
+            -e 's|https://cdn.tailwindcss.com/3.4.17|./tailwind.js|' \
+            -e 's|https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js|./chart.js|' \
+            -e 's|https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js|./lucide.js|' \
+            -e '/<link .*https:\/\/fonts\.\(googleapis\|gstatic\)\.com/d' "$out/index.html"
 
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
@@ -77,8 +100,8 @@ jobs:
                   applicationId = "com.casa64.xadrez"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 2
-                  versionName = "2.0"
+                  versionCode = 3
+                  versionName = "2.1"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -157,7 +180,12 @@ jobs:
                   }
                   webView.webViewClient = object : WebViewClientCompat() {
                       override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                          return assetLoader.shouldInterceptRequest(request.url)
+                          val response = assetLoader.shouldInterceptRequest(request.url)
+                          if (response != null && request.url.path?.endsWith(".wasm") == true) {
+                              response.mimeType = "application/wasm"
+                              response.encoding = null
+                          }
+                          return response
                       }
                   }
                   webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
