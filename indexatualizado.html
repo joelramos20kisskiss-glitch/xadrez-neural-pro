@@ -3490,7 +3490,11 @@ if (typeof define !== 'undefined')
       if (!names[data.category]) return null;
       const reply = data.moves?.find(x => x.uci === move);
       const opposite = {win:'loss',loss:'win',draw:'draw','cursed-win':'blessed-loss','blessed-loss':'cursed-win'};
-      return {root:names[data.category], played:names[opposite[reply?.category]] || null, dtz:data.dtz, best:data.moves?.[0]?.san || null};
+      const values = {win:100, draw:50, loss:0, 'cursed-win':50, 'blessed-loss':50};
+      const playedCategory = opposite[reply?.category];
+      return {root:names[data.category], played:names[playedCategory] || null,
+        result:values[data.category], playedResult:values[playedCategory] ?? null,
+        dtz:data.dtz, best:data.moves?.[0]?.uci || null};
     } catch (_) { return null; } finally { clearTimeout(timer); }
   }
   let reviewId = 0;
@@ -3570,6 +3574,10 @@ if (typeof define !== 'undefined')
             pvs: result.lines, source: ENGINE_NAME, reviewDepth: depth});
           pos.tablebase = await tablebaseReference(pos.fen, m ? uciMove(m) : '');
           if (id !== reviewId) return;
+          if (pos.tablebase) {
+            const whiteResult = board.turn() === 'w' ? pos.tablebase.result : 100 - pos.tablebase.result;
+            pos.wdl = whiteResult === 100 ? [1000,0,0] : whiteResult === 0 ? [0,0,1000] : [0,1000,0];
+          }
           if (m) classifyMove(i, result.played);
         }
         if (m) {
@@ -3653,10 +3661,14 @@ if (typeof define !== 'undefined')
     const [best, second] = pos.pvs;
     const sign = m.color === 'w' ? 1 : -1;
     const asMover = pv => m.color === 'w' ? expectedWhite(pv) : 100 - expectedWhite(pv);
-    const before = asMover(best), after = asMover(played);
+    const tb = pos.tablebase;
+    const exact = Number.isFinite(tb?.playedResult) && !!tb.best;
+    const recommended = exact ? tb.best : best.moves[0];
+    const before = exact ? tb.result : asMover(best);
+    const after = exact ? tb.playedResult : asMover(played);
     const delta = Math.max(0, before - after);
-    const gap = second ? Math.max(0, before - asMover(second)) : 0;
-    const isBest = uciMove(m) === best.moves[0];
+    const gap = second && !exact ? Math.max(0, before - asMover(second)) : 0;
+    const isBest = uciMove(m) === recommended && (!exact || before === after);
     const recapture = i > 0 && state.moves[i-1].captured && m.captured && state.moves[i-1].to === m.to;
     const sacrifice = isBest && !recapture && sacrificeEvidence(m, played) && !m.san.includes('#');
     const prefix = state.moves.slice(0, i + 1).map(p => p.san).join(' ');
@@ -3676,7 +3688,8 @@ if (typeof define !== 'undefined')
     else category = 'blunder';
     Object.assign(m, {category, deltaW: delta, accuracy: moveAccuracyFromDeltaW(delta),
       cpl: best.cp !== null && played.cp !== null ? Math.max(0, sign * (best.cp - played.cp)) : null,
-      sharpness: gap, bestMoveUci: best.moves[0], bestLineSan: uciLineToSan(pos.fen, best.moves),
+      sharpness: gap, bestMoveUci: recommended,
+      bestLineSan: uciLineToSan(pos.fen, pos.pvs.find(p => p.moves[0] === recommended)?.moves || [recommended]),
       analyzed: true, playedLine: played, searchDepth: best.depth});
     m.epBefore = before / 100;
     m.epAfter = after / 100;
@@ -3700,7 +3713,7 @@ if (typeof define !== 'undefined')
     if (category === 'book') facts.push('A sequência coincide com o repertório de aberturas do aplicativo.');
     const reply = uciLineToSan(m.fenAfter, played.moves.slice(1));
     if (reply) facts.push('Continuação após ' + m.san + ' contra a melhor resposta encontrada: ' + reply + '.');
-    facts.push('Resultado esperado de quem jogou: ' + before.toFixed(1) + '% na linha principal e ' +
+    if (!exact) facts.push('Resultado esperado de quem jogou: ' + before.toFixed(1) + '% na linha principal e ' +
       after.toFixed(1) + '% no lance jogado (profundidade ' + best.depth + ').');
     if (pos.tablebase?.played) facts.push('Syzygy, do ponto de vista de quem joga: ' + pos.tablebase.root + ' antes, ' + pos.tablebase.played + ' após ' + m.san + '.');
     m.explanation = facts.join(' ');
@@ -3886,9 +3899,10 @@ if (typeof define !== 'undefined')
       text = pawns >= 10 ? pawns.toFixed(0) : pawns.toFixed(1);
     }
 
+    if (pos.tablebase) text = winWhite === 50 ? '½' : winWhite === 100 ? '1–0' : '0–1';
     if (winWhite === null) text = '—';
     if (mate === 0) text = '#';
-    const whiteBetter = mate !== null ? winWhite >= 50 : cp >= 0;
+    const whiteBetter = pos.tablebase || mate !== null ? winWhite >= 50 : cp >= 0;
     if (!state.flipped) {
       lblBot.textContent = whiteBetter ? text : '';
       lblTop.textContent = !whiteBetter ? text : '';
@@ -4425,7 +4439,8 @@ if (typeof define !== 'undefined')
     if (!state.moves || state.moves.length === 0) return;
     const wM = computePlayerMetrics(state.moves, 'w');
     const bM = computePlayerMetrics(state.moves, 'b');
-    const id = `${state.meta.white}_${state.meta.black}_${state.moves.length}_${state.moves[0]?.san || ''}_${state.moves[state.moves.length - 1]?.san || ''}`;
+    const existing = getSavedAnalyses().find(record => record.pgn === state.pgn);
+    const id = existing?.id || (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
     const counts = { brilliant: 0, blunder: 0 };
     state.moves.forEach(m => {
