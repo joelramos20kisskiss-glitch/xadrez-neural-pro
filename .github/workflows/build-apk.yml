@@ -102,6 +102,15 @@ jobs:
                   targetSdk = 34
                   versionCode = 3
                   versionName = "2.1"
+                  manifestPlaceholders["appLabel"] = "Casa 64"
+              }
+              buildTypes {
+                  create("estudo") {
+                      initWith(getByName("debug"))
+                      applicationIdSuffix = ".estudo"
+                      manifestPlaceholders["appLabel"] = "Casa 64 Estudo"
+                      matchingFallbacks += listOf("debug")
+                  }
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -125,11 +134,11 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:hardwareAccelerated="true"
-                  android:label="Casa 64"
+                  android:label="${appLabel}"
                   android:supportsRtl="true"
                   android:theme="@style/Theme.AppCompat.NoActionBar">
                   <activity
-                      android:name=".MainActivity"
+                      android:name="com.casa64.xadrez.MainActivity"
                       android:configChanges="orientation|screenSize|keyboardHidden"
                       android:exported="true">
                       <intent-filter>
@@ -199,13 +208,22 @@ jobs:
           EOF
 
       - name: Compile Debug APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle :app:assembleDebug :app:assembleEstudo --no-daemon
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Casa64.apk
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Casa64.apk
+          cp app/build/outputs/apk/estudo/app-estudo.apk Casa64-Estudo.apk
 
       - name: Upload Casa64.apk
         uses: actions/upload-artifact@v4
         with:
           name: Casa64-APK
           path: Casa64.apk
+
+
+      - name: Upload Casa64-Estudo.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: Casa64-Estudo-APK
+          path: Casa64-Estudo.apk
